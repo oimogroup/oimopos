@@ -3302,6 +3302,23 @@ function preparationById(id) {
   return preparations.find((preparation) => String(preparation.id) === String(id));
 }
 
+function recipeUsesPreparation(recipe, preparationId, visited = new Set()) {
+  for (const component of recipe?.components || []) {
+    if (component.preparationId == null) continue;
+    const linkedId = String(component.preparationId);
+    if (linkedId === String(preparationId)) return true;
+    if (visited.has(linkedId)) continue;
+    visited.add(linkedId);
+    const nestedPreparation = preparationById(linkedId);
+    if (nestedPreparation && recipeUsesPreparation(nestedPreparation, preparationId, visited)) return true;
+  }
+  return false;
+}
+
+function preparationRecipeLinks(preparation) {
+  return recipes.filter(recipe => recipeUsesPreparation(recipe, preparation.id));
+}
+
 function preparationCost(preparation) {
   if (!preparation?.components?.length) return Number(preparation?.cost || 0);
   return stockRecipeComponents(preparation).reduce((sum,row)=>sum+row.gross/1000*catalogStockUnitCost(row.ingredientId),0);
@@ -3310,7 +3327,14 @@ function preparationCost(preparation) {
 function filteredPreparations() {
   const query = $("#preparationSearch").value.trim().toLowerCase();
   const category = $("#preparationCategoryFilter").value;
-  return preparations.filter((preparation) => (!query || preparation.name.toLowerCase().includes(query) || String(preparation.usedIn || "").toLowerCase().includes(query)) && (category === "Все категории" || preparation.category === category)).filter(item => listMatches("preparation-list", item));
+  const linkFilter = $("#preparationRecipeLinkFilter").value;
+  return preparations.filter((preparation) => {
+    const linkedRecipes = preparationRecipeLinks(preparation);
+    const linked = linkedRecipes.length > 0;
+    return (!query || preparation.name.toLowerCase().includes(query) || String(preparation.usedIn || "").toLowerCase().includes(query) || linkedRecipes.some(recipe => recipe.name.toLowerCase().includes(query)))
+      && (category === "Все категории" || preparation.category === category)
+      && (linkFilter === "all" || (linkFilter === "linked") === linked);
+  }).filter(item => listMatches("preparation-list", item));
 }
 
 function openPreparationProduction(identity = preparations[0]?.id) {
@@ -7432,6 +7456,7 @@ $("#productsTable").addEventListener("click", (event) => {
 });
 $("#preparationSearch").addEventListener("input", renderPreparations);
 $("#preparationCategoryFilter").addEventListener("change", renderPreparations);
+$("#preparationRecipeLinkFilter").addEventListener("change", renderPreparations);
 $("#preparationsTable").addEventListener("click", (event) => {
   const produce = event.target.closest('[data-preparation-produce]');
   if(produce){openPreparationProduction(produce.dataset.preparationProduce);return;}

@@ -239,7 +239,7 @@
             <div class="menu-pane" id="menu-pane-preparations">
               <article class="panel table-panel">
                 <div class="poster-list-meta"><strong><span id="preparationsCount">0</span> полуфабриката</strong><div class="catalog-list-actions"><button id="exportPreparationsButton" class="secondary-action" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#ui-download"/></svg>Экспорт</button><button id="importPreparationsButton" class="secondary-action" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#ui-upload"/></svg>Импорт</button><button class="secondary-action" data-catalog-print="preparations" type="button">Печать</button></div></div>
-                <div class="table-toolbar poster-toolbar"><label class="admin-search"><svg class="ui-icon" aria-hidden="true"><use href="#ui-search"/></svg><input id="preparationSearch" type="search" placeholder="Быстрый поиск" /></label><select id="preparationCategoryFilter"><option>Все категории</option><option>Заготовки кухни</option><option>Холодный цех</option><option>Соусы и заправки</option><option>Выпечка</option></select><input id="preparationsImportFile" type="file" accept=".csv,text/csv,.xlsx" hidden></div>
+                <div class="table-toolbar poster-toolbar"><label class="admin-search"><svg class="ui-icon" aria-hidden="true"><use href="#ui-search"/></svg><input id="preparationSearch" type="search" placeholder="Быстрый поиск" /></label><select id="preparationCategoryFilter"><option>Все категории</option><option>Заготовки кухни</option><option>Холодный цех</option><option>Соусы и заправки</option><option>Выпечка</option></select><select id="preparationRecipeLinkFilter" aria-label="Связь с техкартами"><option value="all">Все связи с техкартами</option><option value="linked">Есть связь с техкартами</option><option value="unlinked">Нет связи с техкартами</option></select><input id="preparationsImportFile" type="file" accept=".csv,text/csv,.xlsx" hidden></div>
                 <table class="data-table poster-menu-table catalog-ledger"><thead><tr><th aria-sort="ascending"><button class="catalog-sort" data-catalog-sort="preparations" type="button">Название <span aria-hidden="true">↑</span></button></th><th>Категория</th><th>Выход</th><th>Себестоимость</th><th class="catalog-actions-heading">Действия</th></tr></thead><tbody id="preparationsTable"></tbody></table>
               </article>
             </div>
@@ -1175,7 +1175,7 @@
     <script src="custody.js?v=actions-15"></script>
     <script src="admin-filters.js?v=1"></script>
     <script src="admin-list-filters.js?v=catalog-reliability-20261121"></script>
-    <script src="admin.js?v=abc-strategy-20261222"></script>
+    <script src="admin.js?v=preparation-recipe-links-20261222"></script>
     <script src="payroll.js?v=1"></script>
     <script src="pnl.js?v=1"></script>
     <script src="offline-review.js?v=1"></script>
