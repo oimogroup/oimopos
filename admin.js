@@ -4160,6 +4160,47 @@ function filteredAbcRows(rows = itemAnalyticsRows(reportContext().sales, true)) 
   return rows.filter(row=>(type==='all'||row.item.itemType===type) && (category==='all'||row.item.category===category) && listMatches('abc',row) && (!search||[row.item.name,row.item.category].some(value=>String(value||'').toLowerCase().includes(search))));
 }
 
+function abcIngredientUsageRows(sales, visibleRows) {
+  const recipeIds = new Set(visibleRows.filter(row => row.item.itemType === "recipe").map(row => String(row.item.id)));
+  const totals = new Map();
+  const add = (identity, name, unit, quantity) => {
+    const amount = Number(quantity || 0);
+    if (!identity || !Number.isFinite(amount) || Math.abs(amount) < 1e-9) return;
+    const ingredient = ingredients.find(item => String(item.id) === String(identity));
+    const key = String(identity);
+    const current = totals.get(key) || { name: name || ingredient?.name || "Ингредиент", unit: unit || ingredient?.unit || "ед.", quantity: 0 };
+    current.quantity += amount;
+    totals.set(key, current);
+  };
+  sales.filter(sale => !sale._reportRefund).forEach(sale => (sale.items || []).forEach(item => {
+    const recipe = recipes.find(row => String(row.id) === String(item.id));
+    if (!recipe || !recipeIds.has(String(item.id))) return;
+    let hasRecipeSnapshot = false;
+    (item.ingredientAllocations || []).forEach(row => {
+      add(row.itemId || row.ingredientId, row.name, row.unit, row.quantity);
+      hasRecipeSnapshot = true;
+    });
+    (item.batchAllocations || []).forEach(allocation => (allocation.productionIngredients || []).forEach(row => {
+      add(row.itemId || row.ingredientId, row.name, row.unit, row.quantity);
+      hasRecipeSnapshot = true;
+    }));
+    (item.modifierAllocations || []).filter(row => row.sourceType === "ingredient").forEach(row => {
+      add(row.itemId || row.ingredientId, row.name, row.unit, row.quantity);
+    });
+    if (!hasRecipeSnapshot) {
+      try {
+        stockRecipeComponents(recipe).forEach(component => {
+          const ingredient = ingredients.find(row => String(row.id) === String(component.ingredientId));
+          add(component.ingredientId, ingredient?.name, ingredient?.unit, Number(component.gross || 0) / 1000 * Number(item.quantity || 0));
+        });
+      } catch (error) {
+        console.warn("ABC ingredient usage fallback skipped", recipe.name, error);
+      }
+    }
+  }));
+  return [...totals.values()].sort((left, right) => left.name.localeCompare(right.name, "ru"));
+}
+
 function renderABC() {
   window.AdminFilters?.sync("abc");
   if (!document.querySelector("#abcTable")) return;
@@ -4199,6 +4240,9 @@ function renderABC() {
     return [heading, ...detail];
   });
   $("#abcTable").innerHTML = visible.length ? [totalRow, ...categoryRows].join("") : '<tr class="table-empty"><td colspan="9">По выбранным условиям позиции не найдены</td></tr>';
+  const ingredientUsage = abcIngredientUsageRows(context.sales, visible);
+  $("#abcIngredientUsageCount").textContent = `${ingredientUsage.length} ${pluralRu(ingredientUsage.length, "ингредиент", "ингредиента", "ингредиентов")}`;
+  $("#abcIngredientUsageTable").innerHTML = ingredientUsage.length ? ingredientUsage.map(row => `<tr><td>${escapeHtml(row.name)}</td><td>${decimal(row.quantity, 3)}</td><td>${escapeHtml(row.unit)}</td></tr>`).join("") : '<tr class="table-empty"><td colspan="3">По выбранным условиям расхода ингредиентов нет</td></tr>';
   listResult("abc",visible.length,allRows.length);
 }
 
