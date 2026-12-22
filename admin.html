@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Oimo — управление заведением</title>
-    <link rel="stylesheet" href="admin.css?v=telegram-integration-20261123" />
+    <link rel="stylesheet" href="admin.css?v=abc-sheet-layout-20261222" />
     <link rel="stylesheet" href="minimal.css?v=modifiers-1" />
       <link rel="stylesheet" href="oimo.css?v=photo-upload-1" />
     <link rel="stylesheet" href="mobile-ux.css?v=1" />
@@ -430,11 +430,9 @@
 <div class="receipt-summary"><article><span>Чеков</span><strong id="receiptSummaryCount">0</strong></article><article><span>Оборот</span><strong id="receiptSummaryRevenue">0</strong></article><article><span>Наличные</span><strong id="receiptSummaryCash">0</strong></article><article><span>Карта</span><strong id="receiptSummaryCard">0</strong></article><article><span>QR</span><strong id="receiptSummaryQr">0</strong></article><article><span>Скидки</span><strong id="receiptSummaryDiscount">0</strong></article><article><span>Средний чек</span><strong id="receiptSummaryAverage">0</strong></article><article><span>Валовая прибыль</span><strong id="receiptSummaryProfit">0</strong></article></div>
 </div>
             <div class="analytics-pane" id="analytics-pane-abc">
-              <div class="report-callout"><div><strong>A</strong><span>до 80% результата<small>ключевые позиции</small></span></div><div><strong>B</strong><span>следующие 15%<small>стабильные позиции</small></span></div><div><strong>C</strong><span>оставшиеся 5%<small>требуют решения</small></span></div><p>Три буквы показывают группы по продажам, выручке и прибыли. Например, ACC — позицию часто покупают, но она приносит мало денег и прибыли.</p></div>
               <article class="panel table-panel abc-panel">
                 <div class="table-toolbar"><label class="admin-search"><svg class="ui-icon" aria-hidden="true"><use href="#ui-search"/></svg><input id="abcSearch" type="search" placeholder="Найти блюдо или товар" /></label><select id="abcTypeFilter"><option value="all">Блюда и товары</option><option value="recipe">Только блюда</option><option value="product">Только товары</option></select><select id="abcCategoryFilter"><option value="all">Все категории</option></select><span class="analytics-result-count" id="abcResultCount">0 позиций</span></div>
-                <div class="abc-legend"><span><b>1-я буква</b> продажи</span><span><b>2-я буква</b> выручка</span><span><b>3-я буква</b> прибыль</span></div>
-                <div class="table-scroll"><table class="data-table abc-table"><thead><tr><th>ABC</th><th>Позиция</th><th>Продажи</th><th>Доля продаж</th><th>Выручка</th><th>Доля выручки</th><th>Прибыль</th><th>Доля прибыли</th><th>Рекомендация</th></tr></thead><tbody id="abcTable"></tbody></table></div>
+                <div class="table-scroll"><table class="data-table abc-table"><thead><tr><th>Наименование</th><th>Себес.</th><th>Цена</th><th>% себес.</th><th>Кол-во</th><th>Выручка</th><th>Выручка СС</th><th>%</th><th>Маржа</th></tr></thead><tbody id="abcTable"></tbody></table></div>
               </article>
             </div>
           </section>
@@ -656,7 +654,8 @@
             <div class="employee-permission-group">
               <h3>Касса</h3>
               <label><span><strong>Работа на кассе</strong><small>Заказы, оплата и чеки</small></span><input data-employee-permission="posAccess" type="checkbox" /></label>
-              <label><span><strong>Возвраты чеков</strong><small>Отмена продажи и возврат остатков</small></span><input data-employee-permission="posRefunds" type="checkbox" /></label>
+              <label><span><strong>Отмена неоплаченных заказов</strong><small>Отложенные заказы своей точки, с причиной и сохранением истории</small></span><input data-employee-permission="posCancelOrders" type="checkbox" /></label>
+              <label><span><strong>Возврат оплаченных чеков</strong><small>Возврат с причиной. Готовые блюда автоматически на раздачу не возвращаются</small></span><input data-employee-permission="posRefunds" type="checkbox" /></label>
               <label><span><strong>Операции с наличными</strong><small>Внесение, расход и инкассация</small></span><input data-employee-permission="posCash" type="checkbox" /></label>
               <label><span><strong>Приёмка поставок</strong><small>Поставка через терминал</small></span><input data-employee-permission="posSupply" type="checkbox" /></label>
             </div>
@@ -1157,7 +1156,7 @@
     <script src="numeric-inputs.js?v=1"></script>
     <script src="api-client.js?v=telegram-integration-20261123"></script>
     <script src="catalog-cover.js?v=photo-upload-2"></script>
-    <script src="company-settings.js?v=modifiers-1"></script>
+    <script src="company-settings.js?v=cancel-orders-20261123"></script>
     <script src="catalog-units.js?v=preparation-components-1"></script>
     <script src="composition-core.js?v=catalog-reliability-20261121"></script>
     <script src="catalog-modifiers.js?v=modifiers-2"></script>
@@ -1168,7 +1167,7 @@
     <script src="custody.js?v=actions-15"></script>
     <script src="admin-filters.js?v=1"></script>
     <script src="admin-list-filters.js?v=catalog-reliability-20261121"></script>
-    <script src="admin.js?v=warehouse-costs-20261123"></script>
+    <script src="admin.js?v=abc-sheet-layout-20261222"></script>
     <script src="payroll.js?v=1"></script>
     <script src="pnl.js?v=1"></script>
     <script src="offline-review.js?v=1"></script>

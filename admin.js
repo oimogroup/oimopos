@@ -2,7 +2,12 @@ const authSessionKey = "ashkana-auth-session-v1";
 const pageParams = new URLSearchParams(location.search);
 const testMode = pageParams.get("test") === "1";
 // Preserve the requested destination before startup renderers update the URL.
-const startupWorkspaceRoute = location.hash.slice(1);
+const workspaceRouteStorageKey = "oimo-last-workspace-route";
+const startupWorkspaceRoute = location.hash.slice(1) || sessionStorage.getItem(workspaceRouteStorageKey) || "";
+if (location.hash) sessionStorage.setItem(workspaceRouteStorageKey, startupWorkspaceRoute);
+window.addEventListener("hashchange", () => {
+  if (location.hash) sessionStorage.setItem(workspaceRouteStorageKey, location.hash.slice(1));
+});
 
 function loadAuthSession() {
   if (testMode && pageParams.get("role") === "branch") {
@@ -4169,23 +4174,31 @@ function renderABC() {
   $("#abcCategoryFilter").value = categories.includes(currentCategory) ? currentCategory : "all";
   window.AdminFilters?.sync("abc");
   const rows = allRows.filter((row) => (type === "all" || row.item.itemType === type) && ($("#abcCategoryFilter").value === "all" || row.item.category === $("#abcCategoryFilter").value));
-  const units = [...new Set(rows.map((row) => row.unit))];
-  const quantityGroups = new Map(units.flatMap((unit) => [...assignAbcGroups(rows.filter((row) => row.unit === unit), "quantity")]));
-  const revenueGroups = assignAbcGroups(rows, "revenue");
-  const profitGroups = assignAbcGroups(rows, "profit");
-  const quantitiesByUnit = new Map(units.map((unit) => [unit, rows.filter((row) => row.unit === unit).reduce((sum, row) => sum + row.quantity, 0)]));
-  const totalRevenue = rows.reduce((sum, row) => sum + row.revenue, 0);
-  const totalProfit = rows.reduce((sum, row) => sum + Math.max(0, row.profit), 0);
-  const visible = filteredAbcRows(rows).sort((left,right)=>right.profit-left.profit);
+  const visible = filteredAbcRows(rows).sort((left,right)=>String(left.item.name).localeCompare(String(right.item.name), "ru"));
   $("#abcResultCount").textContent = `${visible.length} ${pluralRu(visible.length, "позиция", "позиции", "позиций")}`;
-  $("#abcTable").innerHTML = visible.length ? visible.map((row) => {
-    const code = `${quantityGroups.get(row.item.catalogKey)}${revenueGroups.get(row.item.catalogKey)}${profitGroups.get(row.item.catalogKey)}`;
-    const totalQuantity = quantitiesByUnit.get(row.unit);
-    const quantityShare = totalQuantity ? row.quantity / totalQuantity * 100 : 0;
-    const revenueShare = totalRevenue ? row.revenue / totalRevenue * 100 : 0;
-    const profitShare = totalProfit ? Math.max(0, row.profit) / totalProfit * 100 : 0;
-    return `<tr><td><span class="abc-badge abc-code" data-code="${code}">${code}</span></td><td><strong>${escapeHtml(row.item.name)}</strong><small>${row.item.itemType === "recipe" ? "Блюдо" : "Товар"} · ${escapeHtml(row.item.category)}</small></td><td>${decimal(row.quantity, 3)} ${escapeHtml(row.unit)}</td><td title="Доля среди позиций в ${escapeHtml(row.unit)}">${decimal(quantityShare)}%</td><td>${money(row.revenue)}</td><td>${decimal(revenueShare)}%</td><td><strong class="${row.profit < 0 ? "negative" : ""}">${money(row.profit)}</strong></td><td>${decimal(profitShare)}%</td><td><span class="abc-advice">${abcRecommendation(row, code)}</span></td></tr>`;
-  }).join("") : '<tr class="table-empty"><td colspan="9">По выбранным условиям позиции не найдены</td></tr>';
+  const totals = visible.reduce((sum, row) => ({ quantity: sum.quantity + row.quantity, revenue: sum.revenue + row.revenue, cost: sum.cost + row.cost, profit: sum.profit + row.profit }), { quantity: 0, revenue: 0, cost: 0, profit: 0 });
+  const groups = new Map();
+  visible.forEach((row) => {
+    const category = row.item.category || "Без категории";
+    if (!groups.has(category)) groups.set(category, []);
+    groups.get(category).push(row);
+  });
+  const totalPercent = totals.revenue ? totals.cost / totals.revenue * 100 : 0;
+  const totalRow = `<tr class="abc-total-row"><th>Общая</th><th></th><th></th><th></th><th>${decimal(totals.quantity, 3)}</th><th>${money(totals.revenue)}</th><th>${money(totals.cost)}</th><th>${decimal(totalPercent)}%</th><th>${money(totals.profit)}</th></tr>`;
+  const categoryRows = [...groups.entries()].flatMap(([category, categoryItems]) => {
+    const subtotal = categoryItems.reduce((sum, row) => ({ quantity: sum.quantity + row.quantity, revenue: sum.revenue + row.revenue, cost: sum.cost + row.cost, profit: sum.profit + row.profit }), { quantity: 0, revenue: 0, cost: 0, profit: 0 });
+    const percent = subtotal.revenue ? subtotal.cost / subtotal.revenue * 100 : 0;
+    const heading = `<tr class="abc-category-row"><th>${escapeHtml(category)}</th><th></th><th></th><th></th><th>${decimal(subtotal.quantity, 3)}</th><th>${money(subtotal.revenue)}</th><th>${money(subtotal.cost)}</th><th>${decimal(percent)}%</th><th>${money(subtotal.profit)}</th></tr>`;
+    const detail = categoryItems.map((row) => {
+      const unitCost = row.quantity ? row.cost / row.quantity : 0;
+      const unitPrice = row.quantity ? row.revenue / row.quantity : Number(row.item.price || 0);
+      const costPercent = unitPrice ? unitCost / unitPrice * 100 : 0;
+      const salesCostPercent = row.revenue ? row.cost / row.revenue * 100 : 0;
+      return `<tr><td>${escapeHtml(row.item.name)}<small>${row.item.itemType === "recipe" ? "Блюдо" : "Товар"} · ${escapeHtml(row.unit)}</small></td><td>${money(unitCost)}</td><td>${money(unitPrice)}</td><td>${decimal(costPercent)}%</td><td>${decimal(row.quantity, 3)}</td><td>${money(row.revenue)}</td><td>${money(row.cost)}</td><td>${decimal(salesCostPercent)}%</td><td><strong class="${row.profit < 0 ? "negative" : ""}">${money(row.profit)}</strong></td></tr>`;
+    });
+    return [heading, ...detail];
+  });
+  $("#abcTable").innerHTML = visible.length ? [totalRow, ...categoryRows].join("") : '<tr class="table-empty"><td colspan="9">По выбранным условиям позиции не найдены</td></tr>';
   listResult("abc",visible.length,allRows.length);
 }
 
@@ -4346,8 +4359,19 @@ function exportAnalyticsCsv() {
     filePrefix = "ashkana-receipts";
   } else {
     const rows = activeAnalyticsTab === "abc" ? filteredAbcRows(itemAnalyticsRows(context.sales,true)) : itemAnalyticsRows(context.sales,true);
-    header = ["Тип", "Позиция", "Категория", "Продано", "Единица", "Выручка", "Себестоимость", "Прибыль"];
-    csvRows = rows.map((row) => [row.item.itemType === "recipe" ? "Блюдо" : "Товар", row.item.name, row.item.category, row.quantity, row.unit, row.revenue, row.cost, row.profit]);
+    if (activeAnalyticsTab === "abc") {
+      header = ["Наименование", "Категория", "Себес.", "Цена", "% себес.", "Кол-во", "Выручка", "Выручка СС", "%", "Маржа"];
+      csvRows = rows.map((row) => {
+        const averageCost = row.quantity ? row.cost / row.quantity : 0;
+        const unitPrice = row.quantity ? row.revenue / row.quantity : row.item.price || 0;
+        const costPercent = unitPrice ? averageCost / unitPrice * 100 : 0;
+        const salesCostPercent = row.revenue ? row.cost / row.revenue * 100 : 0;
+        return [row.item.name, row.item.category, averageCost, unitPrice, costPercent, row.quantity, row.revenue, row.cost, salesCostPercent, row.profit];
+      });
+    } else {
+      header = ["Тип", "Позиция", "Категория", "Продано", "Единица", "Выручка", "Себестоимость", "Прибыль"];
+      csvRows = rows.map((row) => [row.item.itemType === "recipe" ? "Блюдо" : "Товар", row.item.name, row.item.category, row.quantity, row.unit, row.revenue, row.cost, row.profit]);
+    }
   }
   const csv = [header, ...csvRows].map((row) => row.map((value) => `"${String(value ?? "").replaceAll('"', '""')}"`).join(";")).join("\n");
   const link = document.createElement("a");
