@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Oimo — управление заведением</title>
-    <link rel="stylesheet" href="admin.css?v=abc-ingredient-usage-20261222" />
+    <link rel="stylesheet" href="admin.css?v=abc-ingredient-filter-20261222" />
     <link rel="stylesheet" href="minimal.css?v=modifiers-1" />
       <link rel="stylesheet" href="oimo.css?v=photo-upload-1" />
     <link rel="stylesheet" href="mobile-ux.css?v=1" />
@@ -431,9 +431,9 @@
 </div>
             <div class="analytics-pane" id="analytics-pane-abc">
               <article class="panel table-panel abc-panel">
-                <div class="table-toolbar"><label class="admin-search"><svg class="ui-icon" aria-hidden="true"><use href="#ui-search"/></svg><input id="abcSearch" type="search" placeholder="Найти блюдо или товар" /></label><select id="abcTypeFilter"><option value="all">Блюда и товары</option><option value="recipe">Только блюда</option><option value="product">Только товары</option></select><select id="abcCategoryFilter"><option value="all">Все категории</option></select><span class="analytics-result-count" id="abcResultCount">0 позиций</span></div>
-                <div class="table-scroll"><table class="data-table abc-table"><thead><tr><th>Наименование</th><th>Себес.</th><th>Цена</th><th>% себес.</th><th>Кол-во</th><th>Выручка</th><th>Выручка СС</th><th>%</th><th>Маржа</th></tr></thead><tbody id="abcTable"></tbody></table></div>
-                <section class="abc-ingredient-usage" aria-labelledby="abcIngredientUsageTitle"><div class="abc-ingredient-usage-heading"><div><h3 id="abcIngredientUsageTitle">Расход ингредиентов</h3><p>По продажам блюд за выбранный период и с учётом фильтров выше.</p></div><span id="abcIngredientUsageCount">0 ингредиентов</span></div><div class="table-scroll"><table class="data-table"><thead><tr><th>Ингредиент</th><th>Израсходовано</th><th>Ед. изм.</th></tr></thead><tbody id="abcIngredientUsageTable"></tbody></table></div><p class="abc-ingredient-usage-note">Для старых чеков без сохранённых списаний расход рассчитан по текущему составу техкарты.</p></section>
+                <div class="table-toolbar"><label class="admin-search"><svg class="ui-icon" aria-hidden="true"><use href="#ui-search"/></svg><input id="abcSearch" type="search" placeholder="Найти блюдо, товар или ингредиент" /></label><select id="abcTypeFilter"><option value="all">Блюда и товары</option><option value="recipe">Только блюда</option><option value="product">Только товары</option><option value="ingredient">Расход ингредиентов</option></select><select id="abcCategoryFilter"><option value="all">Все категории</option></select><span class="analytics-result-count" id="abcResultCount">0 позиций</span></div>
+                <div class="table-scroll" id="abcPositionsView"><table class="data-table abc-table"><thead><tr><th>Наименование</th><th>Себес.</th><th>Цена</th><th>% себес.</th><th>Кол-во</th><th>Выручка</th><th>Выручка СС</th><th>%</th><th>Маржа</th></tr></thead><tbody id="abcTable"></tbody></table></div>
+                <section class="abc-ingredient-usage" id="abcIngredientUsageView" aria-labelledby="abcIngredientUsageTitle" hidden><div class="abc-ingredient-usage-heading"><div><h3 id="abcIngredientUsageTitle">Расход ингредиентов</h3><p>По продажам блюд за выбранный период и с учётом фильтров выше.</p></div><span id="abcIngredientUsageCount">0 ингредиентов</span></div><div class="table-scroll"><table class="data-table"><thead><tr><th>Ингредиент</th><th>Израсходовано</th><th>Ед. изм.</th></tr></thead><tbody id="abcIngredientUsageTable"></tbody></table></div><p class="abc-ingredient-usage-note">Для старых чеков без сохранённых списаний расход рассчитан по текущему составу техкарты.</p></section>
               </article>
             </div>
           </section>
@@ -1168,7 +1168,7 @@
     <script src="custody.js?v=actions-15"></script>
     <script src="admin-filters.js?v=1"></script>
     <script src="admin-list-filters.js?v=catalog-reliability-20261121"></script>
-    <script src="admin.js?v=abc-ingredient-usage-20261222"></script>
+    <script src="admin.js?v=abc-ingredient-filter-20261222"></script>
     <script src="payroll.js?v=1"></script>
     <script src="pnl.js?v=1"></script>
     <script src="offline-review.js?v=1"></script>

@@ -4168,7 +4168,7 @@ function abcIngredientUsageRows(sales, visibleRows) {
     if (!identity || !Number.isFinite(amount) || Math.abs(amount) < 1e-9) return;
     const ingredient = ingredients.find(item => String(item.id) === String(identity));
     const key = String(identity);
-    const current = totals.get(key) || { name: name || ingredient?.name || "Ингредиент", unit: unit || ingredient?.unit || "ед.", quantity: 0 };
+    const current = totals.get(key) || { name: name || ingredient?.name || "Ингредиент", category: ingredient?.category || "Без категории", unit: unit || ingredient?.unit || "ед.", quantity: 0 };
     current.quantity += amount;
     totals.set(key, current);
   };
@@ -4207,16 +4207,22 @@ function renderABC() {
   const context = reportContext();
   const search = $("#abcSearch").value.trim().toLowerCase();
   const type = $("#abcTypeFilter").value;
+  const ingredientMode = type === "ingredient";
   const selectedCategory = $("#abcCategoryFilter").value;
   const allRows = itemAnalyticsRows(context.sales, true);
-  const categories = [...new Set(allRows.map((row) => row.item.category).filter(Boolean))].sort((left, right) => left.localeCompare(right, "ru"));
+  const categories = ingredientMode
+    ? [...new Set(ingredients.map(item => item.category || "Без категории"))].sort((left, right) => left.localeCompare(right, "ru"))
+    : [...new Set(allRows.map((row) => row.item.category).filter(Boolean))].sort((left, right) => left.localeCompare(right, "ru"));
   const currentCategory = selectedCategory || "all";
   $("#abcCategoryFilter").innerHTML = `<option value="all">Все категории</option>${categories.map((category) => `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`).join("")}`;
   $("#abcCategoryFilter").value = categories.includes(currentCategory) ? currentCategory : "all";
   window.AdminFilters?.sync("abc");
-  const rows = allRows.filter((row) => (type === "all" || row.item.itemType === type) && ($("#abcCategoryFilter").value === "all" || row.item.category === $("#abcCategoryFilter").value));
+  const rows = ingredientMode ? [] : allRows.filter((row) => (type === "all" || row.item.itemType === type) && ($("#abcCategoryFilter").value === "all" || row.item.category === $("#abcCategoryFilter").value));
   const visible = filteredAbcRows(rows).sort((left,right)=>String(left.item.name).localeCompare(String(right.item.name), "ru"));
-  $("#abcResultCount").textContent = `${visible.length} ${pluralRu(visible.length, "позиция", "позиции", "позиций")}`;
+  $("#abcPositionsView").hidden = ingredientMode;
+  $("#abcIngredientUsageView").hidden = !ingredientMode;
+  $("#abcSearch").placeholder = ingredientMode ? "Найти ингредиент" : "Найти блюдо, товар или ингредиент";
+  $("#abcResultCount").textContent = ingredientMode ? "0 ингредиентов" : `${visible.length} ${pluralRu(visible.length, "позиция", "позиции", "позиций")}`;
   const totals = visible.reduce((sum, row) => ({ quantity: sum.quantity + row.quantity, revenue: sum.revenue + row.revenue, cost: sum.cost + row.cost, profit: sum.profit + row.profit }), { quantity: 0, revenue: 0, cost: 0, profit: 0 });
   const groups = new Map();
   visible.forEach((row) => {
@@ -4240,10 +4246,16 @@ function renderABC() {
     return [heading, ...detail];
   });
   $("#abcTable").innerHTML = visible.length ? [totalRow, ...categoryRows].join("") : '<tr class="table-empty"><td colspan="9">По выбранным условиям позиции не найдены</td></tr>';
-  const ingredientUsage = abcIngredientUsageRows(context.sales, visible);
+  const ingredientUsageSourceRows = ingredientMode ? allRows.filter(row => row.item.itemType === "recipe") : visible;
+  let ingredientUsage = abcIngredientUsageRows(context.sales, ingredientUsageSourceRows);
+  if (ingredientMode) ingredientUsage = ingredientUsage.filter(row =>
+    ($("#abcCategoryFilter").value === "all" || row.category === $("#abcCategoryFilter").value) &&
+    (!search || row.name.toLocaleLowerCase("ru").includes(search))
+  );
   $("#abcIngredientUsageCount").textContent = `${ingredientUsage.length} ${pluralRu(ingredientUsage.length, "ингредиент", "ингредиента", "ингредиентов")}`;
+  if (ingredientMode) $("#abcResultCount").textContent = `${ingredientUsage.length} ${pluralRu(ingredientUsage.length, "ингредиент", "ингредиента", "ингредиентов")}`;
   $("#abcIngredientUsageTable").innerHTML = ingredientUsage.length ? ingredientUsage.map(row => `<tr><td>${escapeHtml(row.name)}</td><td>${decimal(row.quantity, 3)}</td><td>${escapeHtml(row.unit)}</td></tr>`).join("") : '<tr class="table-empty"><td colspan="3">По выбранным условиям расхода ингредиентов нет</td></tr>';
-  listResult("abc",visible.length,allRows.length);
+  listResult("abc",ingredientMode ? ingredientUsage.length : visible.length,ingredientMode ? ingredients.length : allRows.length);
 }
 
 function visibleReceipts(context = reportContext()) {
