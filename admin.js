@@ -4153,6 +4153,68 @@ function abcRecommendation(row, code) {
   return "Стабильная позиция — контролировать";
 }
 
+function abcStrategicGroup(row, salesClass) {
+  if (!row.quantity || row.revenue <= 0) return "red";
+  const highMargin = row.profit > 0 && row.cost / row.revenue <= .4;
+  const highSales = salesClass === "A" || salesClass === "B";
+  if (highSales && highMargin) return "green";
+  if (highSales) return "yellow";
+  if (highMargin) return "blue";
+  return "red";
+}
+
+function abcGroupDetails(group) {
+  return {
+    green: ["Зелёная", "Высокие продажи и маржа"],
+    yellow: ["Жёлтая", "Высокие продажи, низкая маржа"],
+    blue: ["Синяя", "Низкие продажи, высокая маржа"],
+    red: ["Красная", "Низкие продажи или маржа требует проверки"]
+  }[group];
+}
+
+function renderABCBranchComparison(context) {
+  const selectedType = ["recipe", "product"].includes($("#abcTypeFilter").value) ? $("#abcTypeFilter").value : "all";
+  const branchRows = branches.filter(branch => branch.status !== "inactive").map(branch => ({
+    branch,
+    rows: itemAnalyticsRows(salesPeriodEvents(getSales(), context.from, context.to, branch.id), true)
+  }));
+  const items = new Map();
+  branchRows.forEach(({ rows, branch }) => rows.forEach(row => {
+    if (selectedType !== "all" && row.item.itemType !== selectedType) return;
+    if ($("#abcCategoryFilter").value !== "all" && row.item.category !== $("#abcCategoryFilter").value) return;
+    if (!listMatches("abc", row)) return;
+    const name = String(row.item.name || "");
+    const search = $("#abcSearch").value.trim().toLowerCase();
+    if (search && ![name, row.item.category].some(value => String(value || "").toLowerCase().includes(search))) return;
+    if (!items.has(row.item.catalogKey)) items.set(row.item.catalogKey, { item: row.item, unit: row.unit, byBranch: new Map() });
+    const item = items.get(row.item.catalogKey);
+    const current = item.byBranch.get(branch.id) || { quantity: 0, revenue: 0, cost: 0 };
+    current.quantity += row.quantity;
+    current.revenue += row.revenue;
+    current.cost += row.cost;
+    item.byBranch.set(branch.id, current);
+  }));
+  const visible = [...items.values()].sort((left, right) => left.item.name.localeCompare(right.item.name, "ru"));
+  const totals = new Map(branchRows.map(({ branch }) => [branch.id, { quantity: 0, revenue: 0, cost: 0 }]));
+  visible.forEach(({ byBranch }) => byBranch.forEach((amount, branchId) => {
+    const total = totals.get(branchId);
+    if (!total) return;
+    total.quantity += amount.quantity;
+    total.revenue += amount.revenue;
+    total.cost += amount.cost;
+  }));
+  $("#abcBranchesHead").innerHTML = `<tr><th rowspan="2">Наименование</th>${branchRows.map(({ branch }) => `<th colspan="3">${escapeHtml(branch.name)}</th>`).join("")}</tr><tr>${branchRows.map(() => "<th>Кол-во</th><th>Выручка</th><th>Выручка СС</th>").join("")}</tr>`;
+  const totalsRow = `<tr class="abc-total-row"><th>Общая</th>${branchRows.map(({ branch }) => {
+    const amount = totals.get(branch.id);
+    return `<th>${decimal(amount.quantity, 3)}</th><th>${money(amount.revenue)}</th><th>${money(amount.cost)}</th>`;
+  }).join("")}</tr>`;
+  $("#abcBranchesTable").innerHTML = visible.length ? totalsRow + visible.map(({ item, unit, byBranch }) => `<tr><td><strong>${escapeHtml(item.name)}</strong><small>${item.itemType === "recipe" ? "Блюдо" : "Товар"} · ${escapeHtml(unit)}</small></td>${branchRows.map(({ branch }) => {
+    const amount = byBranch.get(branch.id) || { quantity: 0, revenue: 0, cost: 0 };
+    return `<td>${decimal(amount.quantity, 3)} ${escapeHtml(unit)}</td><td>${money(amount.revenue)}</td><td>${money(amount.cost)}</td>`;
+  }).join("")}</tr>`).join("") : `<tr class="table-empty"><td colspan="${1 + branchRows.length * 3}">По выбранным условиям позиции не найдены</td></tr>`;
+  $("#abcResultCount").textContent = `${visible.length} ${pluralRu(visible.length, "позиция", "позиции", "позиций")} · по филиалам`;
+}
+
 function filteredAbcRows(rows = itemAnalyticsRows(reportContext().sales, true)) {
   const search = $("#abcSearch").value.trim().toLowerCase();
   const type = $("#abcTypeFilter").value;
@@ -4208,8 +4270,11 @@ function renderABC() {
   const search = $("#abcSearch").value.trim().toLowerCase();
   const type = $("#abcTypeFilter").value;
   const ingredientMode = type === "ingredient";
+  const branchMode = type === "branches";
   const selectedCategory = $("#abcCategoryFilter").value;
-  const allRows = itemAnalyticsRows(context.sales, true);
+  const allRows = branchMode
+    ? branches.filter(branch => branch.status !== "inactive").flatMap(branch => itemAnalyticsRows(salesPeriodEvents(getSales(), context.from, context.to, branch.id), true))
+    : itemAnalyticsRows(context.sales, true);
   const categories = ingredientMode
     ? [...new Set(ingredients.map(item => item.category || "Без категории"))].sort((left, right) => left.localeCompare(right, "ru"))
     : [...new Set(allRows.map((row) => row.item.category).filter(Boolean))].sort((left, right) => left.localeCompare(right, "ru"));
@@ -4217,13 +4282,36 @@ function renderABC() {
   $("#abcCategoryFilter").innerHTML = `<option value="all">Все категории</option>${categories.map((category) => `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`).join("")}`;
   $("#abcCategoryFilter").value = categories.includes(currentCategory) ? currentCategory : "all";
   window.AdminFilters?.sync("abc");
-  const rows = ingredientMode ? [] : allRows.filter((row) => (type === "all" || row.item.itemType === type) && ($("#abcCategoryFilter").value === "all" || row.item.category === $("#abcCategoryFilter").value));
+  const rows = ingredientMode || branchMode ? [] : allRows.filter((row) => (type === "all" || row.item.itemType === type) && ($("#abcCategoryFilter").value === "all" || row.item.category === $("#abcCategoryFilter").value));
   const visible = filteredAbcRows(rows).sort((left,right)=>String(left.item.name).localeCompare(String(right.item.name), "ru"));
+  const units = [...new Set(rows.map(row => row.unit))];
+  const quantityGroups = new Map(units.flatMap(unit => [...assignAbcGroups(rows.filter(row => row.unit === unit), "quantity")]));
+  const revenueGroups = assignAbcGroups(rows, "revenue");
+  const profitGroups = assignAbcGroups(rows, "profit");
   $("#abcPositionsView").hidden = ingredientMode;
+  $("#abcPositionsView").hidden = ingredientMode || branchMode;
+  $("#abcBranchesView").hidden = !branchMode;
   $("#abcIngredientUsageView").hidden = !ingredientMode;
+  $("#abcSummary").hidden = ingredientMode || branchMode;
+  if (branchMode) {
+    renderABCBranchComparison(context);
+    $("#abcIngredientUsageTable").innerHTML = "";
+    $("#abcIngredientUsageCount").textContent = "0 ингредиентов";
+    return;
+  }
   $("#abcSearch").placeholder = ingredientMode ? "Найти ингредиент" : "Найти блюдо, товар или ингредиент";
   $("#abcResultCount").textContent = ingredientMode ? "0 ингредиентов" : `${visible.length} ${pluralRu(visible.length, "позиция", "позиции", "позиций")}`;
   const totals = visible.reduce((sum, row) => ({ quantity: sum.quantity + row.quantity, revenue: sum.revenue + row.revenue, cost: sum.cost + row.cost, profit: sum.profit + row.profit }), { quantity: 0, revenue: 0, cost: 0, profit: 0 });
+  const strategicGroups = { green: [], yellow: [], blue: [], red: [] };
+  visible.forEach(row => {
+    const code = `${quantityGroups.get(row.item.catalogKey) || "C"}${revenueGroups.get(row.item.catalogKey) || "C"}${profitGroups.get(row.item.catalogKey) || "C"}`;
+    strategicGroups[abcStrategicGroup(row, code[0])].push({ row, code });
+  });
+  Object.entries(strategicGroups).forEach(([group, entries]) => {
+    const prefix = { green: "Green", yellow: "Yellow", blue: "Blue", red: "Red" }[group];
+    $(`#abc${prefix}Count`).textContent = `${entries.length} ${pluralRu(entries.length, "позиция", "позиции", "позиций")}`;
+    $(`#abc${prefix}Revenue`).textContent = money(entries.reduce((sum, entry) => sum + entry.row.revenue, 0));
+  });
   const groups = new Map();
   visible.forEach((row) => {
     const category = row.item.category || "Без категории";
@@ -4231,21 +4319,24 @@ function renderABC() {
     groups.get(category).push(row);
   });
   const totalPercent = totals.revenue ? totals.cost / totals.revenue * 100 : 0;
-  const totalRow = `<tr class="abc-total-row"><th>Общая</th><th></th><th></th><th></th><th>${decimal(totals.quantity, 3)}</th><th>${money(totals.revenue)}</th><th>${money(totals.cost)}</th><th>${decimal(totalPercent)}%</th><th>${money(totals.profit)}</th></tr>`;
+  const totalRow = `<tr class="abc-total-row"><th colspan="5">Общая</th><th>${decimal(totals.quantity, 3)}</th><th>${money(totals.revenue)}</th><th>${money(totals.cost)}</th><th>${decimal(totalPercent)}%</th><th>${money(totals.profit)}</th><th></th></tr>`;
   const categoryRows = [...groups.entries()].flatMap(([category, categoryItems]) => {
     const subtotal = categoryItems.reduce((sum, row) => ({ quantity: sum.quantity + row.quantity, revenue: sum.revenue + row.revenue, cost: sum.cost + row.cost, profit: sum.profit + row.profit }), { quantity: 0, revenue: 0, cost: 0, profit: 0 });
     const percent = subtotal.revenue ? subtotal.cost / subtotal.revenue * 100 : 0;
-    const heading = `<tr class="abc-category-row"><th>${escapeHtml(category)}</th><th></th><th></th><th></th><th>${decimal(subtotal.quantity, 3)}</th><th>${money(subtotal.revenue)}</th><th>${money(subtotal.cost)}</th><th>${decimal(percent)}%</th><th>${money(subtotal.profit)}</th></tr>`;
+    const heading = `<tr class="abc-category-row"><th colspan="5">${escapeHtml(category)}</th><th>${decimal(subtotal.quantity, 3)}</th><th>${money(subtotal.revenue)}</th><th>${money(subtotal.cost)}</th><th>${decimal(percent)}%</th><th>${money(subtotal.profit)}</th><th></th></tr>`;
     const detail = categoryItems.map((row) => {
+      const code = `${quantityGroups.get(row.item.catalogKey) || "C"}${revenueGroups.get(row.item.catalogKey) || "C"}${profitGroups.get(row.item.catalogKey) || "C"}`;
+      const strategicGroup = abcStrategicGroup(row, code[0]);
+      const [groupName, groupDescription] = abcGroupDetails(strategicGroup);
       const unitCost = row.quantity ? row.cost / row.quantity : 0;
       const unitPrice = row.quantity ? row.revenue / row.quantity : Number(row.item.price || 0);
       const costPercent = unitPrice ? unitCost / unitPrice * 100 : 0;
       const salesCostPercent = row.revenue ? row.cost / row.revenue * 100 : 0;
-      return `<tr><td>${escapeHtml(row.item.name)}<small>${row.item.itemType === "recipe" ? "Блюдо" : "Товар"} · ${escapeHtml(row.unit)}</small></td><td>${money(unitCost)}</td><td>${money(unitPrice)}</td><td>${decimal(costPercent)}%</td><td>${decimal(row.quantity, 3)}</td><td>${money(row.revenue)}</td><td>${money(row.cost)}</td><td>${decimal(salesCostPercent)}%</td><td><strong class="${row.profit < 0 ? "negative" : ""}">${money(row.profit)}</strong></td></tr>`;
+      return `<tr><td class="abc-group-cell ${strategicGroup}" title="${escapeHtml(groupDescription)}" aria-label="${escapeHtml(groupName)} группа"><span></span></td><td>${escapeHtml(row.item.name)}<small>${escapeHtml(code)} · ${row.item.itemType === "recipe" ? "Блюдо" : "Товар"} · ${escapeHtml(row.unit)}</small></td><td>${money(unitCost)}</td><td>${money(unitPrice)}</td><td>${decimal(costPercent)}%</td><td>${decimal(row.quantity, 3)}</td><td>${money(row.revenue)}</td><td>${money(row.cost)}</td><td>${decimal(salesCostPercent)}%</td><td><strong class="${row.profit < 0 ? "negative" : ""}">${money(row.profit)}</strong></td><td><span class="abc-advice">${abcRecommendation(row, code)}</span></td></tr>`;
     });
     return [heading, ...detail];
   });
-  $("#abcTable").innerHTML = visible.length ? [totalRow, ...categoryRows].join("") : '<tr class="table-empty"><td colspan="9">По выбранным условиям позиции не найдены</td></tr>';
+  $("#abcTable").innerHTML = visible.length ? [totalRow, ...categoryRows].join("") : '<tr class="table-empty"><td colspan="11">По выбранным условиям позиции не найдены</td></tr>';
   const ingredientUsageSourceRows = ingredientMode ? allRows.filter(row => row.item.itemType === "recipe") : visible;
   let ingredientUsage = abcIngredientUsageRows(context.sales, ingredientUsageSourceRows);
   if (ingredientMode) ingredientUsage = ingredientUsage.filter(row =>
