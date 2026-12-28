@@ -6259,8 +6259,7 @@ function populateSupplyIngredients() {
   if (branchId) $("#supplyWarehouse").value = branchId;
   $("#supplyWarehouse").disabled = currentRole === "branch" || branches.length < 2;
   populateSupplySuppliers();
-  const firstEntity = [...ingredients, ...products][0];
-  supplyDraftItems = firstEntity ? [{ itemId: firstEntity.id, packingId: "base", quantity: 1, price: branchUnitCost(branchId, firstEntity.id) }] : [];
+  supplyDraftItems = [{ itemId: "", packingId: "base", quantity: 0, price: 0 }];
   supplyDraftPayments = [];
   const now = new Date();
   const localNow = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
@@ -6273,7 +6272,7 @@ function populateSupplyIngredients() {
 }
 
 function supplyEntityOptions(selectedId) {
-  return `<optgroup label="Ингредиенты">${ingredients.map((ingredient) => `<option value="${ingredient.id}" ${String(ingredient.id) === String(selectedId) ? "selected" : ""}>${escapeHtml(ingredient.name)}</option>`).join("")}</optgroup><optgroup label="Готовые товары">${products.map((product) => `<option value="${product.id}" ${String(product.id) === String(selectedId) ? "selected" : ""}>${escapeHtml(product.name)}</option>`).join("")}</optgroup>`;
+  return `<option value="" ${selectedId ? "" : "selected"} disabled>Выберите продукт</option><optgroup label="Ингредиенты">${ingredients.map((ingredient) => `<option value="${ingredient.id}" ${String(ingredient.id) === String(selectedId) ? "selected" : ""}>${escapeHtml(ingredient.name)}</option>`).join("")}</optgroup><optgroup label="Готовые товары">${products.map((product) => `<option value="${product.id}" ${String(product.id) === String(selectedId) ? "selected" : ""}>${escapeHtml(product.name)}</option>`).join("")}</optgroup>`;
 }
 
 function syncSupplyDraft() {
@@ -6288,18 +6287,18 @@ function syncSupplyDraft() {
 function renderSupplyItemsEditor() {
   const branchId = $("#supplyWarehouse").value || currentSession.branchId || branches[0]?.id;
   $("#supplyItemsEditor").innerHTML = supplyDraftItems.map((item, index) => {
-    const entity = stockEntityById(item.itemId) || ingredients[0] || products[0];
-    if (!entity) return "";
+    const entity = stockEntityById(item.itemId);
     const quantity = Math.max(0, Number(item.quantity || 0));
-    const currentCost = branchUnitCost(branchId, entity.id);
-    const price = Math.max(0, Number(item.price ?? currentCost));
-    const selectedPackage = supplyPackageFor(entity, item.packingId);
+    const currentCost = entity ? branchUnitCost(branchId, entity.id) : 0;
+    const price = Math.max(0, Number(item.price || 0));
+    const selectedPackage = entity ? supplyPackageFor(entity, item.packingId) : { base: true, quantity: 1 };
     const baseQuantity = quantity * selectedPackage.quantity;
     const basePrice = price / selectedPackage.quantity;
-    const oldQuantity = branchStock(branchId, entity.id);
+    const oldQuantity = entity ? branchStock(branchId, entity.id) : 0;
     const nextAverage = oldQuantity + baseQuantity ? (oldQuantity * currentCost + baseQuantity * basePrice) / (oldQuantity + baseQuantity) : basePrice;
-    const packageOptions = [`<option value="base" ${selectedPackage.base ? "selected" : ""}>${escapeHtml(entity.unit)}</option>`, ...(logisticsState.packings || []).filter((pack) => pack.unit === entity.unit).map((pack) => `<option value="${escapeHtml(pack.id)}" ${!selectedPackage.base && String(item.packingId) === String(pack.id) ? "selected" : ""}>${escapeHtml(pack.name)} · ${decimal(pack.quantity, 3)} ${escapeHtml(entity.unit)}</option>`)].join("");
-    return `<div class="supply-item-row" data-supply-item-index="${index}"><div class="supply-item-product-cell"><select class="supply-item-product">${supplyEntityOptions(entity.id)}</select><small class="supply-item-cost-preview">Учётная цена: ${money(currentCost)} → ${money(nextAverage)} / ${entity.unit}</small></div><span class="supply-item-unit"><select class="supply-item-package" aria-label="Фасовка">${packageOptions}</select></span><input class="supply-item-quantity" type="number" min="0.001" step="0.001" value="${quantity}" aria-label="Количество" /><input class="supply-item-price" type="number" min="0.01" step="0.01" value="${price}" aria-label="Цена за единицу" /><strong class="supply-item-total">${money(quantity * price)}</strong><button class="supply-remove-item icon-button danger-button" data-remove-supply-item="${index}" type="button" title="Удалить позицию">${uiIcon("close")}</button></div>`;
+    const baseUnit = entity?.unit || "—";
+    const packageOptions = [`<option value="base" ${selectedPackage.base ? "selected" : ""}>${escapeHtml(baseUnit)}</option>`, ...(entity ? (logisticsState.packings || []).filter((pack) => pack.unit === entity.unit).map((pack) => `<option value="${escapeHtml(pack.id)}" ${!selectedPackage.base && String(item.packingId) === String(pack.id) ? "selected" : ""}>${escapeHtml(pack.name)} · ${decimal(pack.quantity, 3)} ${escapeHtml(entity.unit)}</option>`) : [])].join("");
+    return `<div class="supply-item-row" data-supply-item-index="${index}"><div class="supply-item-product-cell"><select class="supply-item-product">${supplyEntityOptions(entity?.id || "")}</select>${entity ? `<small class="supply-item-cost-preview">Учётная цена: ${money(currentCost)} → ${money(nextAverage)} / ${entity.unit}</small>` : `<small class="supply-item-cost-preview">Сначала выберите продукт</small>`}</div><span class="supply-item-unit"><select class="supply-item-package" aria-label="Фасовка">${packageOptions}</select></span><input class="supply-item-quantity" type="number" min="0.001" step="0.001" value="${quantity || ""}" aria-label="Количество" /><input class="supply-item-price" type="number" min="0.01" step="0.01" value="${price || ""}" aria-label="Цена за единицу" /><strong class="supply-item-total">${money(quantity * price)}</strong><button class="supply-remove-item icon-button danger-button" data-remove-supply-item="${index}" type="button" title="Удалить позицию">${uiIcon("close")}</button></div>`;
   }).join("");
 }
 
@@ -6434,7 +6433,8 @@ async function saveSupply() {
   if (!hasRole("owner", "branch")) return;
   syncSupplyDraft();
   syncSupplyPayments();
-  const draftItems = supplyDraftItems.filter((item) => stockEntityById(item.itemId) && item.quantity > 0 && item.price > 0);
+  if (supplyDraftItems.some((item) => !stockEntityById(item.itemId))) { showToast("Выберите продукт в каждой строке поставки"); return; }
+  const draftItems = supplyDraftItems.filter((item) => item.quantity > 0 && item.price > 0);
   if (!draftItems.length || draftItems.length !== supplyDraftItems.length) { showToast("Заполните количество и цену у каждой позиции"); return; }
   const items = draftItems.map((item) => {
     const entity = stockEntityById(item.itemId);
@@ -8062,10 +8062,7 @@ document.querySelectorAll("[data-close]").forEach((button) => button.addEventLis
 document.querySelectorAll(".modal-backdrop").forEach((modal) => modal.addEventListener("click", (event) => { if (event.target === modal && modal.getAttribute("aria-busy") !== "true") modal.classList.add("hidden"); }));
 $("#addSupplyItemButton").addEventListener("click", () => {
   syncSupplyDraft();
-  const usedIds = new Set(supplyDraftItems.map((item) => String(item.itemId)));
-  const entity = [...ingredients, ...products].find((entry) => !usedIds.has(String(entry.id))) || [...ingredients, ...products][0];
-  if (!entity) return;
-  supplyDraftItems.push({ itemId: entity.id, packingId: "base", quantity: 1, price: branchUnitCost($("#supplyWarehouse").value, entity.id) });
+  supplyDraftItems.push({ itemId: "", packingId: "base", quantity: 0, price: 0 });
   renderSupplyItemsEditor();
   updateSupplyCalculation();
 });
@@ -8076,12 +8073,12 @@ $("#supplyItemsEditor").addEventListener("change", (event) => {
   if (!row) return;
   const entity = stockEntityById(row.querySelector(".supply-item-product").value);
   if (event.target.matches(".supply-item-product")) {
-    if (!entity) return;
     const index = Number(row.dataset.supplyItemIndex);
     syncSupplyDraft();
     if (supplyDraftItems[index]) {
       supplyDraftItems[index].packingId = "base";
-      supplyDraftItems[index].price = branchUnitCost($("#supplyWarehouse").value, entity.id);
+      supplyDraftItems[index].price = entity ? branchUnitCost($("#supplyWarehouse").value, entity.id) : 0;
+      supplyDraftItems[index].quantity = entity ? Math.max(1, supplyDraftItems[index].quantity) : 0;
     }
     renderSupplyItemsEditor();
     updateSupplyCalculation();
@@ -8098,10 +8095,7 @@ $("#supplyItemsEditor").addEventListener("click", (event) => {
   if (!button) return;
   syncSupplyDraft();
   supplyDraftItems.splice(Number(button.dataset.removeSupplyItem), 1);
-  if (!supplyDraftItems.length) {
-    const entity = [...ingredients, ...products][0];
-    if (entity) supplyDraftItems.push({ itemId: entity.id, packingId: "base", quantity: 1, price: branchUnitCost($("#supplyWarehouse").value, entity.id) });
-  }
+  if (!supplyDraftItems.length) supplyDraftItems.push({ itemId: "", packingId: "base", quantity: 0, price: 0 });
   renderSupplyItemsEditor();
   updateSupplyCalculation();
 });
