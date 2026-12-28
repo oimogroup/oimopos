@@ -3271,7 +3271,7 @@ function renderRecipes() {
   $("#recipesTable").innerHTML = visible.map((recipe) => {
     const cost = recipeCost(recipe);
     const variants=recipe.variantName ? [recipe,...recipes.filter(item=>String(item.parentId)===String(recipe.id))].filter(item=>listMatches('recipe-list',{...item,_groupActive:recipe.is_active!==false&&item.is_active!==false})) : [];
-    return `<tr data-recipe-id="${recipe.id}" class="${recipe.is_active === false ? 'catalog-stopped' : ''}"><td><div class="dish-cell">${CatalogCover.thumb(recipe)}<div><strong>${escapeHtml(recipe.groupName || recipe.name)}</strong>${stoppedBadge(recipe.is_active)}${variants.length ? `<small>${variants.length} модификаций · ${variants.map(item=>escapeHtml(item.variantName)).join(', ')}</small>` : ''}</div></div></td><td>${escapeHtml(recipe.category)}</td><td class="catalog-number">${variants.length ? 'По модификациям' : `${decimal(recipe.yield,3)} <span class="catalog-unit">г</span>`}</td><td class="catalog-number"><strong>${variants.length ? 'По модификациям' : money(cost)}</strong></td><td class="catalog-number"><strong>${variants.length ? `от ${money(Math.min(...variants.map(item=>item.price)))}` : inlineCatalogPrice("recipe", recipe)}</strong></td><td class="catalog-actions-cell"><div class="catalog-row-actions"><button class="poster-action secondary-action" ${variants.length ? 'data-recipe-edit' : 'data-recipe-compose'}="${recipe.id}" type="button">${variants.length ? 'Составы' : 'Состав'}</button><button class="poster-action secondary-action" data-recipe-edit="${recipe.id}" type="button">Изменить</button>${catalogRowMenu('recipe', recipe.id, recipe.groupName || recipe.name, 'Удалить техкарту', recipe.is_active)}</div></td></tr>`;
+    return `<tr data-recipe-id="${recipe.id}" class="${recipe.is_active === false ? 'catalog-stopped' : ''}"><td><div class="dish-cell">${CatalogCover.thumb(recipe)}<div><strong>${escapeHtml(recipe.groupName || recipe.name)}</strong>${stoppedBadge(recipe.is_active)}${variants.length ? `<small>${variants.length} модификаций · ${variants.map(item=>escapeHtml(item.variantName)).join(', ')}</small>` : ''}</div></div></td><td>${escapeHtml(recipe.category)}</td><td class="catalog-number">${variants.length ? 'По модификациям' : `${decimal(recipe.yield / 1000,3)} <span class="catalog-unit">кг</span>`}</td><td class="catalog-number"><strong>${variants.length ? 'По модификациям' : money(cost)}</strong></td><td class="catalog-number"><strong>${variants.length ? `от ${money(Math.min(...variants.map(item=>item.price)))}` : inlineCatalogPrice("recipe", recipe)}</strong></td><td class="catalog-actions-cell"><div class="catalog-row-actions"><button class="poster-action secondary-action" ${variants.length ? 'data-recipe-edit' : 'data-recipe-compose'}="${recipe.id}" type="button">${variants.length ? 'Составы' : 'Состав'}</button><button class="poster-action secondary-action" data-recipe-edit="${recipe.id}" type="button">Изменить</button>${catalogRowMenu('recipe', recipe.id, recipe.groupName || recipe.name, 'Удалить техкарту', recipe.is_active)}</div></td></tr>`;
   }).join("") || '<tr class="table-empty"><td colspan="6">Техкарты не найдены. Измените поиск или категорию.</td></tr>';
   listResult("recipe-list", visible.length, recipes.filter(row=>!row.parentId).length);
 }
@@ -3384,7 +3384,7 @@ function renderPreparations() {
     const batchCost = preparationCost(preparation);
     const unitCost = Number(preparation.yield) > 0 ? batchCost / (Number(preparation.yield) / 1000) : 0;
     const id = escapeHtml(String(preparation.id));
-    return `<tr data-preparation-id="${id}" class="${preparation.is_active === false ? 'catalog-stopped' : ''}"><td><button class="dish-cell preparation-open" data-preparation-compose="${id}" type="button" aria-haspopup="dialog" aria-label="Состав: ${escapeHtml(preparation.name)}">${CatalogCover.thumb(preparation)}<span><strong>${escapeHtml(preparation.name)}</strong>${stoppedBadge(preparation.is_active)}</span></button></td><td>${escapeHtml(preparation.category || "Без категории")}</td><td class="catalog-number">${decimal(preparation.yield,3)} <span class="catalog-unit">г</span></td><td class="catalog-number"><strong>${money(batchCost)}</strong><small>${money(unitCost)} / кг</small></td><td><div class="preparation-row-actions catalog-row-actions"><button class="poster-action secondary-action" data-preparation-compose="${id}" type="button" aria-haspopup="dialog">Состав</button><button class="poster-action secondary-action" data-preparation-edit="${id}" type="button">Изменить</button>${canAccessView("logistics") ? `<button class="poster-action secondary-action" data-preparation-produce="${id}" type="button">Произвести</button>` : ""}${catalogRowMenu('preparation', preparation.id, preparation.name, 'Удалить полуфабрикат', preparation.is_active)}</div></td></tr>`;
+    return `<tr data-preparation-id="${id}" class="${preparation.is_active === false ? 'catalog-stopped' : ''}"><td><button class="dish-cell preparation-open" data-preparation-compose="${id}" type="button" aria-haspopup="dialog" aria-label="Состав: ${escapeHtml(preparation.name)}">${CatalogCover.thumb(preparation)}<span><strong>${escapeHtml(preparation.name)}</strong>${stoppedBadge(preparation.is_active)}</span></button></td><td>${escapeHtml(preparation.category || "Без категории")}</td><td class="catalog-number">${decimal(preparation.yield/1000,3)} <span class="catalog-unit">кг</span></td><td class="catalog-number"><strong>${money(batchCost)}</strong><small>${money(unitCost)} / кг</small></td><td><div class="preparation-row-actions catalog-row-actions"><button class="poster-action secondary-action" data-preparation-compose="${id}" type="button" aria-haspopup="dialog">Состав</button><button class="poster-action secondary-action" data-preparation-edit="${id}" type="button">Изменить</button>${canAccessView("logistics") ? `<button class="poster-action secondary-action" data-preparation-produce="${id}" type="button">Произвести</button>` : ""}${catalogRowMenu('preparation', preparation.id, preparation.name, 'Удалить полуфабрикат', preparation.is_active)}</div></td></tr>`;
   }).join("") : `<tr class="table-empty"><td colspan="5">${preparations.length ? "По заданным условиям полуфабрикаты не найдены" : "Полуфабрикаты ещё не настроены"}</td></tr>`;
   listResult("preparation-list", visible.length, preparations.length);
 }
@@ -5227,13 +5227,16 @@ function openRecipe(recipeId) {
   $("#drawerSalePrice").textContent = money(recipe.price);
   $("#drawerCost").textContent = money(cost);
   $("#drawerFoodCost").textContent = `${decimal(foodCost(recipe))}%`;
-  $("#drawerYield").textContent = `${decimal(recipe.yield, 2)} г`;
+  $("#drawerYield").textContent = `${decimal(recipe.yield / 1000, 3)} кг`;
   $("#drawerTotalCost").textContent = money(cost);
   $("#compositionTable").innerHTML = recipe.components.map((component) => {
     const ingredient = componentSource(component);
-    const scale = ingredient?.unit === "шт" ? 1000 : 1;
-    const measure = ingredient?.unit === "шт" ? "шт" : ingredient?.unit === "л" ? "мл" : "г";
-    return `<tr><td><strong>${escapeHtml(ingredient?.name || "Не найден")}</strong><small>${component.preparationId != null ? "П/Ф · " : ""}${money(ingredient?.averageCost || 0)} / ${ingredient?.unit || "кг"}</small></td><td>${decimal(component.gross / scale, 2)} ${measure}</td><td>${CatalogUnits.netWeight(component,ingredient) == null ? "Не задано" : `${decimal(CatalogUnits.netWeight(component,ingredient),2)} г`}</td><td><strong>${money(componentCost(component))}</strong></td></tr>`;
+    const scale = compositionScale(ingredient);
+    const measure = compositionMeasure(ingredient);
+    const netScale = compositionScale(ingredient,true);
+    const netMeasure = compositionMeasure(ingredient,true);
+    const net = CatalogUnits.netWeight(component,ingredient);
+    return `<tr><td><strong>${escapeHtml(ingredient?.name || "Не найден")}</strong><small>${component.preparationId != null ? "П/Ф · " : ""}${money(ingredient?.averageCost || 0)} / ${ingredient?.unit || "кг"}</small></td><td>${decimal(component.gross / scale, 3)} ${measure}</td><td>${net == null ? "Не задано" : `${decimal(net/netScale,3)} ${netMeasure}`}</td><td><strong>${money(componentCost(component))}</strong></td></tr>`;
   }).join("");
   $("#recipeDrawer").classList.remove("hidden");
 }
@@ -5256,6 +5259,17 @@ function compositionQuantityAttributes(value) {
   const displayed = value == null ? '' : Number(Number(value).toFixed(2));
   return `value="${displayed}" data-quantity-display="${displayed}" data-quantity-raw="${value ?? ''}"`;
 }
+function compositionScale(item, net = false) {
+  const unit = item?.unit || 'кг';
+  if (['кг', 'л'].includes(unit) || (net && unit === 'шт')) return 1000;
+  if (!net && unit === 'шт') return 1000;
+  return 1;
+}
+function compositionMeasure(item, net = false) {
+  const unit = item?.unit || 'кг';
+  if (net && unit === 'шт') return 'кг';
+  return unit;
+}
 function compositionQuantityValue(input) {
   return input.value === input.dataset.quantityDisplay ? input.dataset.quantityRaw : input.value;
 }
@@ -5266,22 +5280,24 @@ function setCompositionQuantity(input, value) {
 }
 function compositionRows(components, preparation = false) {
   const prefix = preparation ? 'preparation-component' : 'component';
-  return `<div class="component-editor-head"><span>Ингредиент / п/ф</span>${preparation ? '<span>Обработка</span>' : ''}<span>Брутто</span><span>Нетто, г</span><span>Себестоимость</span><span></span></div>` + components.map((component,index) => {
+  return `<div class="component-editor-head"><span>Ингредиент / п/ф</span>${preparation ? '<span>Обработка</span>' : ''}<span>Брутто</span><span>Нетто</span><span>Себестоимость</span><span></span></div>` + components.map((component,index) => {
     const item = componentSource(component);
-    const measure = CatalogUnits.label(item?.unit || 'кг');
-    const scale = item?.unit === 'шт' ? 1000 : 1;
+    const scale = compositionScale(item);
+    const netScale = compositionScale(item, true);
+    const measure = compositionMeasure(item);
+    const netMeasure = compositionMeasure(item, true);
     const net = CatalogUnits.netWeight(component,item);
-    return `<div class="component-editor-row ${preparation ? 'preparation-component-row' : ''}" data-method="${escapeHtml(component.method || 'none')}" data-component-index="${index}" data-preparation-component-index="${index}" data-scale="${scale}" data-piece-weight="${component.pieceWeightGrams || item?.pieceWeightGrams || 0}"><select class="${prefix}-ingredient">${ingredientOptions(componentSelectionValue(component), preparation ? editingPreparationId : null)}</select>${preparation ? `<select class="component-method" aria-label="Метод обработки">${Object.entries(cookingMethods).map(([key,label])=>`<option value="${key}" ${key === (component.method || 'none') ? 'selected' : ''}>${label}</option>`).join('')}</select>` : ''}<div class="composition-quantity"><input class="${prefix}-gross" aria-label="Брутто" type="number" min="0" step="any" ${compositionQuantityAttributes(Number(component.gross || 0)/scale)}><span>${measure}</span></div><div class="composition-quantity"><input class="${prefix}-net" aria-label="Нетто в граммах" type="number" min="0" step="any" ${compositionQuantityAttributes(net)} placeholder="Всего, г"><span>г</span></div><span class="component-cost">${money(componentCost(component))}</span><button class="remove-component icon-button danger-button" data-remove-preparation-component="${index}" type="button" aria-label="Удалить ингредиент">${uiIcon('close')}</button></div>`;
+    return `<div class="component-editor-row ${preparation ? 'preparation-component-row' : ''}" data-method="${escapeHtml(component.method || 'none')}" data-component-index="${index}" data-preparation-component-index="${index}" data-scale="${scale}" data-gross-scale="${scale}" data-net-scale="${netScale}" data-piece-weight="${component.pieceWeightGrams || item?.pieceWeightGrams || 0}"><select class="${prefix}-ingredient">${ingredientOptions(componentSelectionValue(component), preparation ? editingPreparationId : null)}</select>${preparation ? `<select class="component-method" aria-label="Метод обработки">${Object.entries(cookingMethods).map(([key,label])=>`<option value="${key}" ${key === (component.method || 'none') ? 'selected' : ''}>${label}</option>`).join('')}</select>` : ''}<div class="composition-quantity"><input class="${prefix}-gross" aria-label="Брутто" type="number" min="0" step="any" ${compositionQuantityAttributes(Number(component.gross || 0)/scale)}><span>${measure}</span></div><div class="composition-quantity"><input class="${prefix}-net" aria-label="Нетто" type="number" min="0" step="any" ${compositionQuantityAttributes(net == null ? null : net/netScale)} placeholder="Нетто"><span>${netMeasure}</span></div><span class="component-cost">${money(componentCost(component))}</span><button class="remove-component icon-button danger-button" data-remove-preparation-component="${index}" type="button" aria-label="Удалить ингредиент">${uiIcon('close')}</button></div>`;
   }).join('');
 }
 function readComposition(editor, preparation = false) {
   const prefix = preparation ? 'preparation-component' : 'component';
   return [...document.querySelectorAll(`${editor} .component-editor-row`)].map(row => {
     const item = componentSourceByValue(row.querySelector(`.${prefix}-ingredient`).value);
-    const gross = Number(compositionQuantityValue(row.querySelector(`.${prefix}-gross`)) || 0) * (item?.unit === 'шт' ? 1000 : 1);
+    const gross = Number(compositionQuantityValue(row.querySelector(`.${prefix}-gross`)) || 0) * compositionScale(item);
     const massInput = row.querySelector(`.${prefix}-net`);
     const rawMass = compositionQuantityValue(massInput);
-    const netWeightGrams = rawMass === '' ? CatalogUnits.netWeight({gross,net:gross},item) : Number(rawMass);
+    const netWeightGrams = rawMass === '' ? CatalogUnits.netWeight({gross,net:gross},item) : Number(rawMass) * compositionScale(item,true);
     const weight = Number(row.dataset.pieceWeight || CatalogUnits.pieceWeight(item));
     const net = item?.unit === 'шт' ? weight > 0 && netWeightGrams != null ? netWeightGrams/weight*1000 : gross : netWeightGrams ?? gross;
     return {...(item?.preparationId != null ? {preparationId:item.preparationId} : {ingredientId:item?.id}), gross, net, ...(netWeightGrams != null ? {netWeightGrams} : {}), ...(weight > 0 ? {pieceWeightGrams:weight} : {}), method:row.querySelector('.component-method')?.value || row.dataset.method || 'none'};
@@ -5294,18 +5310,27 @@ function updateCompositionInput(event, preparation = false) {
   const item = componentSourceByValue(row.querySelector(`.${prefix}-ingredient`).value);
   const grossInput = row.querySelector(`.${prefix}-gross`), netInput = row.querySelector(`.${prefix}-net`);
   if (event.target.matches(`.${prefix}-ingredient`)) {
+    const previousGross = Number(compositionQuantityValue(grossInput) || 0) * Number(row.dataset.grossScale || 1);
+    const previousNet = Number(compositionQuantityValue(netInput) || 0) * Number(row.dataset.netScale || 1);
+    const grossScale = compositionScale(item), netScale = compositionScale(item,true);
+    row.dataset.grossScale = grossScale;
+    row.dataset.netScale = netScale;
     row.dataset.pieceWeight = CatalogUnits.pieceWeight(item);
-    row.querySelector('.composition-quantity > span').textContent = CatalogUnits.label(item?.unit || 'кг');
+    const measures = row.querySelectorAll('.composition-quantity > span');
+    measures[0].textContent = compositionMeasure(item);
+    measures[1].textContent = compositionMeasure(item,true);
+    setCompositionQuantity(grossInput, previousGross/grossScale);
+    setCompositionQuantity(netInput, previousNet/netScale);
   }
   const method = row.querySelector('.component-method')?.value || row.dataset.method || 'none';
   const loss = Number(item?.losses?.[method] || 0)/100;
   if (event.target === grossInput || event.target.matches('.component-method') || event.target.matches(`.${prefix}-ingredient`)) {
-    const gross = Number(compositionQuantityValue(grossInput) || 0)*(item?.unit === 'шт' ? 1000 : 1);
+    const gross = Number(compositionQuantityValue(grossInput) || 0)*compositionScale(item);
     const mass = CatalogUnits.netWeight({gross,net:gross,pieceWeightGrams:Number(row.dataset.pieceWeight)},item);
-    setCompositionQuantity(netInput, mass == null ? null : mass*(1-loss));
+    setCompositionQuantity(netInput, mass == null ? null : mass*(1-loss)/compositionScale(item,true));
   } else if (event.target === netInput && loss > 0) {
-    const mass = Number(compositionQuantityValue(netInput) || 0)/(1-loss);
-    setCompositionQuantity(grossInput, item?.unit === 'шт' ? mass/(Number(row.dataset.pieceWeight) || CatalogUnits.pieceWeight(item) || 1) : mass);
+    const mass = Number(compositionQuantityValue(netInput) || 0)*compositionScale(item,true)/(1-loss);
+    setCompositionQuantity(grossInput, item?.unit === 'шт' ? mass/(Number(row.dataset.pieceWeight) || CatalogUnits.pieceWeight(item) || 1) : mass/compositionScale(item));
   }
 }
 function renderRecipeComponentsEditor() {
@@ -5319,7 +5344,7 @@ function updateRecipeLiveCalculation(event) {
   if (event?.target) updateCompositionInput(event);
   if (document.querySelector('#recipeComponentsEditor .component-editor-row')) syncRecipeDraftFromEditor();
   const output = calculateRecipeYield();
-  $('#recipeYieldInput').value = output ?? '';
+  $('#recipeYieldInput').value = output == null ? '' : output / 1000;
   const price = Number($('#recipePriceInput').value || 0);
   const cost = recipeCost({components:recipeDraftComponents});
   $('#recipeLiveCost').textContent = money(cost);
@@ -5425,16 +5450,19 @@ function openPreparationComposition(preparationId) {
   currentPreparationId = preparation.id;
   const cost = preparationCost(preparation);
   $('#preparationCompositionName').textContent = preparation.name;
-  $('#preparationCompositionYield').textContent = `${decimal(Number(preparation.yield || 0), 3)} г`;
+  $('#preparationCompositionYield').textContent = `${decimal(Number(preparation.yield || 0) / 1000, 3)} кг`;
   $('#preparationCompositionCost').textContent = money(cost);
   $('#preparationCompositionUnitCost').textContent = money(Number(preparation.yield) > 0 ? cost / Number(preparation.yield) * 1000 : 0);
   const components = Array.isArray(preparation.components) ? preparation.components : [];
   $('#preparationCompositionTable').innerHTML = components.length ? components.map(component => {
     const ingredient = componentSource(component);
     const unit = ingredient?.unit || 'кг';
-    const scale = unit === 'шт' ? 1000 : 1;
-    const measure = unit === 'шт' ? 'шт' : unit === 'л' ? 'мл' : 'г';
-    return `<tr><td><strong>${escapeHtml(ingredient?.name || 'Ингредиент удалён')}</strong></td><td data-label="Брутто">${decimal(Number(component.gross || 0) / scale, 2)} ${measure}</td><td data-label="Нетто">${CatalogUnits.netWeight(component,ingredient) == null ? "Не задано" : `${decimal(CatalogUnits.netWeight(component,ingredient),2)} г`}</td><td data-label="Стоимость"><strong>${money(preparationIngredientCost(component))}</strong></td></tr>`;
+    const scale = compositionScale(ingredient);
+    const measure = compositionMeasure(ingredient);
+    const netScale = compositionScale(ingredient,true);
+    const netMeasure = compositionMeasure(ingredient,true);
+    const net = CatalogUnits.netWeight(component,ingredient);
+    return `<tr><td><strong>${escapeHtml(ingredient?.name || 'Ингредиент удалён')}</strong></td><td data-label="Брутто">${decimal(Number(component.gross || 0) / scale, 3)} ${measure}</td><td data-label="Нетто">${net == null ? "Не задано" : `${decimal(net/netScale,3)} ${netMeasure}`}</td><td data-label="Стоимость"><strong>${money(preparationIngredientCost(component))}</strong></td></tr>`;
   }).join('') : '<tr class="table-empty"><td colspan="4">Состав пока не заполнен</td></tr>';
   const usedBy = [...recipes,...preparations].filter(row=>(row.components||[]).some(component=>String(component.preparationId)===String(preparation.id)));
   $('#preparationCompositionUsedBy').textContent = usedBy.length ? usedBy.map(row=>row.name).join(', ') : 'Пока не входит в другие составы';
@@ -5464,12 +5492,12 @@ function updatePreparationCalculation(event) {
   if (event?.target) updateCompositionInput(event,true);
   if (document.querySelector('.preparation-component-row')) syncPreparationDraftFromEditor();
   const output = CatalogUnits.output(preparationDraftComponents,(_,component)=>componentSource(component));
-  $('#preparationYieldInput').value=output ?? '';
+  $('#preparationYieldInput').value=output == null ? '' : output / 1000;
   const outputWeight = Number($('#preparationYieldInput').value || 0);
   const cost=preparationDraftComponents.reduce((sum,c)=>sum+preparationIngredientCost(c),0);
-  $('#preparationNetWeight').textContent=output == null ? 'Укажите массу штуки в ингредиенте' : `${decimal(output,3)} г`;
+  $('#preparationNetWeight').textContent=output == null ? 'Укажите массу штуки в ингредиенте' : `${decimal(output/1000,3)} кг`;
   $('#preparationBatchCost').textContent=money(cost);
-  $('#preparationUnitCost').textContent=money(outputWeight ? cost/outputWeight*1000 : 0);
+  $('#preparationUnitCost').textContent=money(outputWeight ? cost/outputWeight : 0);
   document.querySelectorAll('.preparation-component-row').forEach((row,index)=>{row.querySelector('.component-cost').textContent=money(preparationIngredientCost(preparationDraftComponents[index]));});
 }
 
