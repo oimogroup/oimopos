@@ -130,6 +130,25 @@ def _number(value: Any, *, minimum: float = 0) -> float:
     return max(minimum, number)
 
 
+def _purchase_packages(value: Any) -> list[dict[str, Any]]:
+    if value is None:
+        return []
+    _require(isinstance(value, list) and len(value) <= 20, "Укажите не более 20 фасовок")
+    packages: list[dict[str, Any]] = []
+    names: set[str] = set()
+    for raw in value:
+        _require(isinstance(raw, dict), "Проверьте фасовки поставки")
+        name = str(raw.get("name", "")).strip()[:60]
+        quantity = raw.get("quantity")
+        _require(name and isinstance(quantity, (float, int)) and not isinstance(quantity, bool) and isfinite(quantity) and quantity > 0,
+                 "Укажите название фасовки и положительное количество")
+        normalized_name = name.casefold()
+        _require(normalized_name not in names, "Названия фасовок не должны повторяться")
+        names.add(normalized_name)
+        packages.append({"name": name, "quantity": float(quantity)})
+    return packages
+
+
 def _money(value: Any) -> float:
     return float(Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
@@ -1549,6 +1568,7 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
                 "unit": str(payload.get("unit", "кг")), "limit": _number(payload.get("limit")),
                 "stock": 0, "averageCost": _number(payload.get("averageCost")),
                 "losses": normalized_losses,
+                "purchasePackages": _purchase_packages(payload.get("purchasePackages", entry.get("purchasePackages"))),
                 "barcode": str(payload.get("barcode", entry.get("barcode", "")))[:64],
             })
             for component, gross in recalculated:
@@ -1564,7 +1584,7 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
             markup = payload.get("markup", entry.get("markup", 0))
             _require(isinstance(markup, (int, float)) and isfinite(markup) and markup >= -100, "Некорректная наценка")
             entry.update({"image": image, "color": color, "markup": markup})
-            entry.update({"name": name, "category": str(payload.get("category", "Без категории")), "unit": str(payload.get("unit", "шт")), "barcode": str(payload.get("barcode", "")), "limit": _number(payload.get("limit")), "price": _number(payload.get("price")), "averageCost": _number(payload.get("averageCost")), "weighted": bool(payload.get("weighted")), "noDiscount": bool(payload.get("noDiscount")), "stock": 0, "is_active": bool(payload.get("is_active", True))})
+            entry.update({"name": name, "category": str(payload.get("category", "Без категории")), "unit": str(payload.get("unit", "шт")), "barcode": str(payload.get("barcode", "")), "limit": _number(payload.get("limit")), "price": _number(payload.get("price")), "averageCost": _number(payload.get("averageCost")), "weighted": bool(payload.get("weighted")), "noDiscount": bool(payload.get("noDiscount")), "stock": 0, "is_active": bool(payload.get("is_active", True)), "purchasePackages": _purchase_packages(payload.get("purchasePackages", entry.get("purchasePackages")))})
         else:
             raw_components = payload.get("components", [])
             components: list[dict[str, Any]] = []
@@ -1779,10 +1799,22 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
             item_id = str(raw.get("itemId", ""))
             quantity = _number(raw.get("quantity"))
             price = _number(raw.get("price"))
-            _require(_entity(state, item_id) is not None and quantity > 0 and price > 0 and item_id not in seen, "Проверьте позиции поставки")
+            entity = _entity(state, item_id)
+            _require(entity is not None and quantity > 0 and price > 0 and item_id not in seen, "Проверьте позиции поставки")
             seen.add(item_id)
+            package_key = str(raw.get("purchasePackage") or "base")
+            package = None
+            if package_key != "base":
+                match = re.fullmatch(r"pack-(\d+)", package_key)
+                packages = entity.get("purchasePackages", [])
+                _require(match is not None and int(match.group(1)) < len(packages), "Фасовка изменилась. Обновите страницу и проверьте поставку", 409)
+                package = packages[int(match.group(1))]
+                package_quantity = _number(package.get("quantity"))
+                _require(package_quantity > 0, "Проверьте количество в фасовке")
+                quantity *= package_quantity
+                price /= package_quantity
             rows.append({"itemId": item_id, "quantity": quantity, "price": price, "received": quantity, "receivedPrice": price})
-            total += quantity * price
+            total += _number(raw.get("quantity")) * _number(raw.get("price"))
         _require(rows, "Добавьте хотя бы одну позицию")
         total = _money(total)
         number = _next_number("ПСТ", supplies)

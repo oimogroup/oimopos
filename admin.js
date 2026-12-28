@@ -5611,6 +5611,7 @@ function openIngredientForm(ingredientId = null) {
   $("#ingredientCategoryInput").value = ingredient?.category || categories[0];
   $("#ingredientUnitInput").value = ingredient?.unit || "кг";
   $("#ingredientUnitInput").disabled = Boolean(ingredient);
+  renderPurchasePackageEditor("ingredientPurchasePackages", purchasePackagesFor(ingredient), ingredient?.unit || "кг");
   $("#ingredientLimitInput").value = Number(ingredient?.limit || 0);
   $("#ingredientPieceWeightInput").value = ingredient?.pieceWeightGrams || "";
   $("#lossBoilInput").value = ingredient?.losses?.boil || 0;
@@ -5672,6 +5673,59 @@ function ingredientIdFromName(name) {
   return id;
 }
 
+function purchasePackagesFor(item) {
+  return Array.isArray(item?.purchasePackages) ? item.purchasePackages : [];
+}
+
+function renderPurchasePackageEditor(containerId, packages, unit) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  container.innerHTML = (Array.isArray(packages) ? packages : []).map((pack, index) => `
+    <div class="purchase-package-row" data-purchase-package-index="${index}">
+      <label><span>Название фасовки</span><input data-purchase-package-name type="text" maxlength="60" value="${escapeHtml(pack.name || "")}" placeholder="Например, Пачка" /></label>
+      <label><span>В упаковке, ${escapeHtml(unit)}</span><input data-purchase-package-quantity type="number" min="0.001" step="any" value="${Number(pack.quantity || 0)}" /></label>
+      <button class="secondary-action" data-remove-purchase-package type="button" aria-label="Удалить фасовку">Удалить</button>
+    </div>`).join("");
+}
+
+function updatePurchasePackageUnitLabels(containerId, unit) {
+  document.querySelectorAll(`#${containerId} .purchase-package-row label:nth-child(2) span`).forEach((label) => {
+    label.textContent = `В упаковке, ${unit}`;
+  });
+}
+
+function readPurchasePackageEditor(containerId) {
+  const rows = [...document.querySelectorAll(`#${containerId} .purchase-package-row`)];
+  if (rows.length > 20) {
+    showToast("Можно настроить не более 20 фасовок");
+    return null;
+  }
+  const packages = [];
+  const names = new Set();
+  for (const row of rows) {
+    const name = row.querySelector("[data-purchase-package-name]").value.trim();
+    const quantity = Number(row.querySelector("[data-purchase-package-quantity]").value);
+    if (!name || !Number.isFinite(quantity) || quantity <= 0) {
+      showToast("Укажите название фасовки и количество в ней");
+      return null;
+    }
+    if (names.has(name.toLocaleLowerCase("ru"))) {
+      showToast("Названия фасовок не должны повторяться");
+      return null;
+    }
+    names.add(name.toLocaleLowerCase("ru"));
+    packages.push({ name, quantity });
+  }
+  return packages;
+}
+
+function supplyPackageFor(item, key) {
+  if (!key || key === "base") return { name: item?.unit || "шт", quantity: 1, base: true };
+  const index = Number(String(key).replace(/^pack-/, ""));
+  const pack = purchasePackagesFor(item)[index];
+  return pack && Number(pack.quantity) > 0 ? { ...pack, base: false } : { name: item?.unit || "шт", quantity: 1, base: true };
+}
+
 async function saveIngredientForm() {
   return withCatalogSave("ingredient",saveIngredientFormContent);
 }
@@ -5685,6 +5739,8 @@ async function saveIngredientFormContent() {
   }
   const losses=Object.fromEntries([['boil','lossBoilInput'],['fry','lossFryInput'],['bake','lossBakeInput'],['clean','lossCleanInput']].map(([key,id])=>[key,Number($('#'+id).value||0)]));
   if(['lossBoilInput','lossFryInput','lossBakeInput','lossCleanInput'].some(id=>$('#'+id).validity.badInput)||Object.values(losses).some(value=>!Number.isFinite(value)||value<0||value>99)){showToast('Укажите потери от 0 до 99%');setCatalogSaveStatus('ingredient','Укажите потери от 0 до 99%');return;}
+  const purchasePackages = readPurchasePackageEditor("ingredientPurchasePackages");
+  if (!purchasePackages) return;
   const existing = ingredientById(editingIngredientId);
   const unitReason=catalogUnitChangeReason(existing,$('#ingredientUnitInput').value);
   if(unitReason){showToast(unitReason);return;}
@@ -5696,6 +5752,7 @@ async function saveIngredientFormContent() {
     unit: $("#ingredientUnitInput").value,
     pieceWeightGrams: Math.max(0, Number($("#ingredientPieceWeightInput").value || 0)),
     limit: Math.max(0, Number($("#ingredientLimitInput").value || 0)),
+    purchasePackages,
     losses
   };
 
@@ -5768,6 +5825,7 @@ function openProductForm(productId = null) {
   $("#productCategoryHint").textContent = "";
   $("#productBarcodeInput").value = product?.barcode || "";
   $("#productUnitInput").value = product?.unit || "шт";
+  renderPurchasePackageEditor("productPurchasePackages", purchasePackagesFor(product), product?.unit || "шт");
   productPhotoToken++; setProductPhotoLoading(false);
   productPhotoDraft = product?.image || "";
   $("#productPhotoInput").value = "";
@@ -5881,6 +5939,7 @@ async function saveProductFormContent(createAnother = false) {
     category: $("#productCategoryInput").value,
     barcode: $("#productBarcodeInput").value.trim(),
     unit: $("#productUnitInput").value,
+    purchasePackages: readPurchasePackageEditor("productPurchasePackages"),
     price,
     limit: Math.max(0, Number($("#productLimitInput").value || 0)),
     weighted: $("#productWeightedInput").checked,
@@ -5891,6 +5950,7 @@ async function saveProductFormContent(createAnother = false) {
     noDiscount: $("#productNoDiscountInput").checked,
     ...modifierData
   };
+  if (!details.purchasePackages) return;
   if (serverMode) {
     const averageCost = Number(existing?.averageCost || 0);
     const response = await runServerAction("product.upsert", {
@@ -6227,6 +6287,7 @@ function supplyEntityOptions(selectedId) {
 function syncSupplyDraft() {
   supplyDraftItems = [...document.querySelectorAll(".supply-item-row")].map((row) => ({
     itemId: row.querySelector(".supply-item-product").value,
+    purchasePackage: row.querySelector(".supply-item-package").value || "base",
     quantity: Math.max(0, Number(row.querySelector(".supply-item-quantity").value || 0)),
     price: Math.max(0, Number(row.querySelector(".supply-item-price").value || 0))
   }));
@@ -6240,9 +6301,13 @@ function renderSupplyItemsEditor() {
     const quantity = Math.max(0, Number(item.quantity || 0));
     const currentCost = branchUnitCost(branchId, entity.id);
     const price = Math.max(0, Number(item.price ?? currentCost));
+    const selectedPackage = supplyPackageFor(entity, item.purchasePackage);
+    const baseQuantity = quantity * selectedPackage.quantity;
+    const basePrice = price / selectedPackage.quantity;
     const oldQuantity = branchStock(branchId, entity.id);
-    const nextAverage = oldQuantity + quantity ? (oldQuantity * currentCost + quantity * price) / (oldQuantity + quantity) : price;
-    return `<div class="supply-item-row" data-supply-item-index="${index}"><div class="supply-item-product-cell"><select class="supply-item-product">${supplyEntityOptions(entity.id)}</select><small class="supply-item-cost-preview">Учётная цена: ${money(currentCost)} → ${money(nextAverage)} / ${entity.unit}</small></div><span class="supply-item-unit">${entity.unit}</span><input class="supply-item-quantity" type="number" min="0.001" step="0.001" value="${quantity}" aria-label="Количество" /><input class="supply-item-price" type="number" min="0.01" step="0.01" value="${price}" aria-label="Цена за единицу" /><strong class="supply-item-total">${money(quantity * price)}</strong><button class="supply-remove-item icon-button danger-button" data-remove-supply-item="${index}" type="button" title="Удалить позицию">${uiIcon("close")}</button></div>`;
+    const nextAverage = oldQuantity + baseQuantity ? (oldQuantity * currentCost + baseQuantity * basePrice) / (oldQuantity + baseQuantity) : basePrice;
+    const packageOptions = [`<option value="base" ${selectedPackage.base ? "selected" : ""}>${escapeHtml(entity.unit)}</option>`, ...purchasePackagesFor(entity).map((pack, packIndex) => `<option value="pack-${packIndex}" ${!selectedPackage.base && item.purchasePackage === `pack-${packIndex}` ? "selected" : ""}>${escapeHtml(pack.name)} · ${decimal(pack.quantity, 3)} ${escapeHtml(entity.unit)}</option>`)].join("");
+    return `<div class="supply-item-row" data-supply-item-index="${index}"><div class="supply-item-product-cell"><select class="supply-item-product">${supplyEntityOptions(entity.id)}</select><small class="supply-item-cost-preview">Учётная цена: ${money(currentCost)} → ${money(nextAverage)} / ${entity.unit}</small></div><span class="supply-item-unit"><select class="supply-item-package" aria-label="Фасовка">${packageOptions}</select></span><input class="supply-item-quantity" type="number" min="0.001" step="0.001" value="${quantity}" aria-label="Количество" /><input class="supply-item-price" type="number" min="0.01" step="0.01" value="${price}" aria-label="Цена за единицу" /><strong class="supply-item-total">${money(quantity * price)}</strong><button class="supply-remove-item icon-button danger-button" data-remove-supply-item="${index}" type="button" title="Удалить позицию">${uiIcon("close")}</button></div>`;
   }).join("");
 }
 
@@ -6292,11 +6357,13 @@ function updateSupplyCalculation() {
     if (!entity) return;
     const quantity = Math.max(0, Number(row.querySelector(".supply-item-quantity").value || 0));
     const price = Math.max(0, Number(row.querySelector(".supply-item-price").value || 0));
+    const selectedPackage = supplyPackageFor(entity, row.querySelector(".supply-item-package").value);
+    const baseQuantity = quantity * selectedPackage.quantity;
+    const basePrice = price / selectedPackage.quantity;
     const lineTotal = quantity * price;
     const oldQuantity = branchStock(branchId, entity.id);
     const currentCost = branchUnitCost(branchId, entity.id);
-    const nextAverage = oldQuantity + quantity ? (oldQuantity * currentCost + lineTotal) / (oldQuantity + quantity) : price;
-    row.querySelector(".supply-item-unit").textContent = entity.unit;
+    const nextAverage = oldQuantity + baseQuantity ? (oldQuantity * currentCost + baseQuantity * basePrice) / (oldQuantity + baseQuantity) : basePrice;
     row.querySelector(".supply-item-total").textContent = money(lineTotal);
     row.querySelector(".supply-item-cost-preview").textContent = `Учётная цена: ${money(currentCost)} → ${money(nextAverage)} / ${entity.unit}`;
     total += lineTotal;
@@ -6375,8 +6442,13 @@ async function saveSupply() {
   if (!hasRole("owner", "branch")) return;
   syncSupplyDraft();
   syncSupplyPayments();
-  const items = supplyDraftItems.filter((item) => stockEntityById(item.itemId) && item.quantity > 0 && item.price > 0);
-  if (!items.length || items.length !== supplyDraftItems.length) { showToast("Заполните количество и цену у каждой позиции"); return; }
+  const draftItems = supplyDraftItems.filter((item) => stockEntityById(item.itemId) && item.quantity > 0 && item.price > 0);
+  if (!draftItems.length || draftItems.length !== supplyDraftItems.length) { showToast("Заполните количество и цену у каждой позиции"); return; }
+  const items = draftItems.map((item) => {
+    const entity = stockEntityById(item.itemId);
+    const pack = supplyPackageFor(entity, item.purchasePackage);
+    return { itemId: item.itemId, quantity: item.quantity * pack.quantity, price: item.price / pack.quantity };
+  });
   if (new Set(items.map((item) => item.itemId)).size !== items.length) { showToast("Одна позиция добавлена дважды — объедините количество в одной строке"); return; }
   const supplier = supplierById($("#supplySupplier").value);
   if (!supplier || supplier.status !== "active") { showToast("Выберите активного поставщика"); return; }
@@ -6385,12 +6457,13 @@ async function saveSupply() {
   const invoiceNumber = $("#supplyInvoiceNumber").value.trim();
   const receivedAt = new Date($("#supplyReceivedAt").value);
   if (Number.isNaN(receivedAt.getTime())) { showToast("Укажите дату и время приёмки"); return; }
-  const total = supplyMoney(items.reduce((sum, item) => sum + item.quantity * item.price, 0));
+  const total = supplyMoney(draftItems.reduce((sum, item) => sum + item.quantity * item.price, 0));
   const payments = supplyDraftPayments.filter((payment) => payment.amount > 0);
   if (payments.some((payment) => !supplyPaymentAccounts().some((account) => String(account.id) === String(payment.accountId)) || !payment.occurredAt)) { showToast("Проверьте счёт и дату каждого платежа"); return; }
   const paidTotal = supplyMoney(payments.reduce((sum, payment) => sum + payment.amount, 0));
   if (paidTotal > total) { showToast("Сумма оплаты не может быть больше суммы поставки"); return; }
-  const payload = { branchId, supplierId: supplier.id, invoiceNumber, receivedAt: receivedAt.toISOString(), comment: $("#supplyComment").value.trim(), items, payments };
+  const payloadItems = serverMode ? draftItems.map((item) => ({ ...item, purchasePackage: item.purchasePackage || "base" })) : items;
+  const payload = { branchId, supplierId: supplier.id, invoiceNumber, receivedAt: receivedAt.toISOString(), comment: $("#supplyComment").value.trim(), items: payloadItems, payments };
   if (serverMode) {
     $("#saveSupplyButton").disabled = true;
     let response;
@@ -8004,10 +8077,25 @@ $("#addSupplyItemButton").addEventListener("click", () => {
 $("#quickAddSupplierButton").addEventListener("click", () => openSupplierForm(null, true));
 $("#supplyItemsEditor").addEventListener("input", updateSupplyCalculation);
 $("#supplyItemsEditor").addEventListener("change", (event) => {
-  if (!event.target.matches(".supply-item-product")) { updateSupplyCalculation(); return; }
   const row = event.target.closest(".supply-item-row");
-  const entity = stockEntityById(event.target.value);
-  if (entity) row.querySelector(".supply-item-price").value = branchUnitCost($("#supplyWarehouse").value, entity.id);
+  if (!row) return;
+  const entity = stockEntityById(row.querySelector(".supply-item-product").value);
+  if (event.target.matches(".supply-item-product")) {
+    if (!entity) return;
+    const index = Number(row.dataset.supplyItemIndex);
+    syncSupplyDraft();
+    if (supplyDraftItems[index]) {
+      supplyDraftItems[index].purchasePackage = "base";
+      supplyDraftItems[index].price = branchUnitCost($("#supplyWarehouse").value, entity.id);
+    }
+    renderSupplyItemsEditor();
+    updateSupplyCalculation();
+    return;
+  }
+  if (event.target.matches(".supply-item-package") && entity) {
+    const pack = supplyPackageFor(entity, event.target.value);
+    row.querySelector(".supply-item-price").value = (branchUnitCost($("#supplyWarehouse").value, entity.id) * pack.quantity).toFixed(2);
+  }
   updateSupplyCalculation();
 });
 $("#supplyItemsEditor").addEventListener("click", (event) => {
