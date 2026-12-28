@@ -5611,7 +5611,7 @@ function openIngredientForm(ingredientId = null) {
   $("#ingredientCategoryInput").value = ingredient?.category || categories[0];
   $("#ingredientUnitInput").value = ingredient?.unit || "кг";
   $("#ingredientUnitInput").disabled = Boolean(ingredient);
-  $("#ingredientLimitInput").value = CatalogUnits.quantity(ingredient?.limit, ingredient?.unit || "кг");
+  $("#ingredientLimitInput").value = Number(ingredient?.limit || 0);
   $("#ingredientPieceWeightInput").value = ingredient?.pieceWeightGrams || "";
   $("#lossBoilInput").value = ingredient?.losses?.boil || 0;
   $("#lossFryInput").value = ingredient?.losses?.fry || 0;
@@ -5634,7 +5634,7 @@ function openIngredientForm(ingredientId = null) {
 function updateIngredientOpeningTotal() {
   const unit = $('#ingredientUnitInput').value;
   $('#ingredientPieceWeightField').hidden = unit !== 'шт';
-  const displayUnit = CatalogUnits.label(unit);
+  const displayUnit = unit;
   $('#ingredientStockInput').closest('label').querySelector('span').textContent = `Количество, ${displayUnit}`;
   $('#ingredientCostInput').closest('label').querySelector('span').textContent = `Цена за 1 ${unit}`;
   $('#ingredientLimitInput').closest('label').querySelector('span').textContent = `Лимит остатка, ${displayUnit}`;
@@ -5644,7 +5644,7 @@ function updateIngredientOpeningTotal() {
   $('#ingredientOpeningBlock .catalog-field-help').textContent = `Количество в ${displayUnit}, цена за 1 ${unit}. После сохранения будет создано складское поступление.`;
   const stock = Math.max(0, Number($("#ingredientStockInput").value || 0));
   const cost = Math.max(0, Number($("#ingredientCostInput").value || 0));
-  $("#ingredientOpeningTotal").textContent = money(CatalogUnits.stockQuantity(stock,unit) * cost);
+  $("#ingredientOpeningTotal").textContent = money(stock * cost);
 }
 
 function catalogUnitChangeReason(item,unit) {
@@ -5695,7 +5695,7 @@ async function saveIngredientFormContent() {
     barcode: $("#ingredientBarcodeInput").value.trim(),
     unit: $("#ingredientUnitInput").value,
     pieceWeightGrams: Math.max(0, Number($("#ingredientPieceWeightInput").value || 0)),
-    limit: CatalogUnits.stockQuantity($("#ingredientLimitInput").value, $("#ingredientUnitInput").value),
+    limit: Math.max(0, Number($("#ingredientLimitInput").value || 0)),
     losses
   };
 
@@ -5718,7 +5718,7 @@ async function saveIngredientFormContent() {
     Object.assign(existing, details);
     saveRecipes();savePreparations();
   } else {
-    const stock = CatalogUnits.stockQuantity($("#ingredientStockInput").value, details.unit);
+    const stock = Math.max(0, Number($("#ingredientStockInput").value || 0));
     const averageCost = Math.max(0, Number($("#ingredientCostInput").value || 0));
     const branchId = currentSession.branchId || pendingOwnerObjectScope || branches[0]?.id || "";
     if (stock > 0 && !ensureBranchStockUnlocked(branchId)) return;
