@@ -130,25 +130,6 @@ def _number(value: Any, *, minimum: float = 0) -> float:
     return max(minimum, number)
 
 
-def _purchase_packages(value: Any) -> list[dict[str, Any]]:
-    if value is None:
-        return []
-    _require(isinstance(value, list) and len(value) <= 20, "Укажите не более 20 фасовок")
-    packages: list[dict[str, Any]] = []
-    names: set[str] = set()
-    for raw in value:
-        _require(isinstance(raw, dict), "Проверьте фасовки поставки")
-        name = str(raw.get("name", "")).strip()[:60]
-        quantity = raw.get("quantity")
-        _require(name and isinstance(quantity, (float, int)) and not isinstance(quantity, bool) and isfinite(quantity) and quantity > 0,
-                 "Укажите название фасовки и положительное количество")
-        normalized_name = name.casefold()
-        _require(normalized_name not in names, "Названия фасовок не должны повторяться")
-        names.add(normalized_name)
-        packages.append({"name": name, "quantity": float(quantity)})
-    return packages
-
-
 def _money(value: Any) -> float:
     return float(Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
@@ -516,6 +497,7 @@ def new_tenant_state() -> dict[str, Any]:
             "branchCosts": {},
             "directOrders": [],
             "supplies": [],
+            "packings": [],
             "pointTransfers": [],
             "inventories": [],
             "batches": [],
@@ -1168,6 +1150,23 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
         category.update({"name": name, "kind": kind, "status": payload.get("status") if payload.get("status") in {"active", "inactive"} else "active"})
         return "finance_category", str(category["id"])
 
+    if action == "packing.upsert":
+        _owner(user)
+        name = str(payload.get("name", "")).strip()
+        unit = str(payload.get("unit", ""))
+        quantity = _number(payload.get("quantity"))
+        _require(name and len(name) <= 80, "Название фасовки должно содержать от 1 до 80 символов")
+        _require(unit in {"кг", "л", "шт"}, "Выберите единицу измерения")
+        _require(quantity > 0, "Количество в фасовке должно быть больше нуля")
+        packings = state["logisticsState"].setdefault("packings", [])
+        packing = _find(packings, payload.get("id"))
+        _require(not any(entry is not packing and entry.get("name", "").lower() == name.lower() and entry.get("unit") == unit for entry in packings), "Фасовка с таким названием и единицей уже существует", 409)
+        if packing is None:
+            packing = {"id": f"packing-{uuid4()}"}
+            packings.insert(0, packing)
+        packing.update({"name": name, "unit": unit, "quantity": quantity})
+        return "packing", str(packing["id"])
+
     if action == "supplier.upsert":
         name = str(payload.get("name", "")).strip()
         if user["role"] == "owner":
@@ -1563,12 +1562,12 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
 
             if 'pieceWeightGrams' in payload:
                 entry['pieceWeightGrams'] = weight
+            entry.pop("purchasePackages", None)
             entry.update({
                 "name": name, "category": str(payload.get("category", "Без категории")),
                 "unit": str(payload.get("unit", "кг")), "limit": _number(payload.get("limit")),
                 "stock": 0, "averageCost": _number(payload.get("averageCost")),
                 "losses": normalized_losses,
-                "purchasePackages": _purchase_packages(payload.get("purchasePackages", entry.get("purchasePackages"))),
                 "barcode": str(payload.get("barcode", entry.get("barcode", "")))[:64],
             })
             for component, gross in recalculated:
@@ -1583,8 +1582,9 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
             _require(re.fullmatch(r"#[0-9a-fA-F]{6}", color) is not None, "Некорректный цвет товара")
             markup = payload.get("markup", entry.get("markup", 0))
             _require(isinstance(markup, (int, float)) and isfinite(markup) and markup >= -100, "Некорректная наценка")
+            entry.pop("purchasePackages", None)
             entry.update({"image": image, "color": color, "markup": markup})
-            entry.update({"name": name, "category": str(payload.get("category", "Без категории")), "unit": str(payload.get("unit", "шт")), "barcode": str(payload.get("barcode", "")), "limit": _number(payload.get("limit")), "price": _number(payload.get("price")), "averageCost": _number(payload.get("averageCost")), "weighted": bool(payload.get("weighted")), "noDiscount": bool(payload.get("noDiscount")), "stock": 0, "is_active": bool(payload.get("is_active", True)), "purchasePackages": _purchase_packages(payload.get("purchasePackages", entry.get("purchasePackages")))})
+            entry.update({"name": name, "category": str(payload.get("category", "Без категории")), "unit": str(payload.get("unit", "шт")), "barcode": str(payload.get("barcode", "")), "limit": _number(payload.get("limit")), "price": _number(payload.get("price")), "averageCost": _number(payload.get("averageCost")), "weighted": bool(payload.get("weighted")), "noDiscount": bool(payload.get("noDiscount")), "stock": 0, "is_active": bool(payload.get("is_active", True))})
         else:
             raw_components = payload.get("components", [])
             components: list[dict[str, Any]] = []
@@ -1802,13 +1802,11 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
             entity = _entity(state, item_id)
             _require(entity is not None and quantity > 0 and price > 0 and item_id not in seen, "Проверьте позиции поставки")
             seen.add(item_id)
-            package_key = str(raw.get("purchasePackage") or "base")
-            package = None
-            if package_key != "base":
-                match = re.fullmatch(r"pack-(\d+)", package_key)
-                packages = entity.get("purchasePackages", [])
-                _require(match is not None and int(match.group(1)) < len(packages), "Фасовка изменилась. Обновите страницу и проверьте поставку", 409)
-                package = packages[int(match.group(1))]
+            packing_id = str(raw.get("packingId") or "base")
+            if packing_id != "base":
+                package = _find(state["logisticsState"].setdefault("packings", []), packing_id)
+                _require(package is not None, "Фасовка изменилась. Обновите страницу и проверьте поставку", 409)
+                _require(package.get("unit") == entity.get("unit"), "Единица фасовки не совпадает с единицей товара", 422)
                 package_quantity = _number(package.get("quantity"))
                 _require(package_quantity > 0, "Проверьте количество в фасовке")
                 quantity *= package_quantity

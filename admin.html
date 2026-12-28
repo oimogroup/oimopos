@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Oimo — управление заведением</title>
-    <link rel="stylesheet" href="admin.css?v=purchase-packaging-20261228" />
+    <link rel="stylesheet" href="admin.css?v=poster-packings-20261228" />
     <link rel="stylesheet" href="minimal.css?v=modifiers-1" />
       <link rel="stylesheet" href="oimo.css?v=photo-upload-1" />
     <link rel="stylesheet" href="mobile-ux.css?v=1" />
@@ -81,6 +81,7 @@
           <div class="nav-submenu" id="stockNavSubmenu">
             <button class="active" data-owner-stock-tab="overview" type="button">Остатки</button>
             <button data-owner-stock-tab="supplies" type="button">Поставки</button>
+            <button data-owner-stock-tab="packings" type="button">Фасовки</button>
             <button data-owner-stock-tab="point-transfers" type="button">Перемещения</button>
             <button data-owner-stock-tab="writeoff" type="button">Списания</button>
             <button data-owner-stock-tab="inventories" type="button">Инвентаризации</button>
@@ -316,7 +317,7 @@
 
           <section class="admin-view" id="view-inventory">
             <div class="page-heading"><div><p>Учёт по точкам</p><h1 id="stockPageTitle">Остатки точки</h1><small class="hidden" id="stockAccessNote">Только просмотр</small></div><div class="heading-actions hidden" id="inventoryHeadingActions"></div></div>
-            <div class="section-tabs" id="stockTabs"><button class="active" data-stock-tab="overview" type="button">Остатки</button><button data-stock-tab="supplies" type="button">Поставки</button><button data-stock-tab="point-transfers" type="button">Перемещения</button><button data-stock-tab="writeoff" type="button">Списания</button><button data-stock-tab="inventories" type="button">Инвентаризации</button><button data-stock-tab="movement" type="button">Движение</button><button data-stock-tab="suppliers" type="button">Поставщики</button></div>
+            <div class="section-tabs" id="stockTabs"><button class="active" data-stock-tab="overview" type="button">Остатки</button><button data-stock-tab="supplies" type="button">Поставки</button><button data-stock-tab="packings" type="button">Фасовки</button><button data-stock-tab="point-transfers" type="button">Перемещения</button><button data-stock-tab="writeoff" type="button">Списания</button><button data-stock-tab="inventories" type="button">Инвентаризации</button><button data-stock-tab="movement" type="button">Движение</button><button data-stock-tab="suppliers" type="button">Поставщики</button></div>
             <div class="stock-pane active" id="stock-pane-overview">
               <div class="inventory-summary"><article><span>Стоимость остатков</span><strong id="stockValue">0 сом</strong><small id="stockValueCaption">на складе точки</small></article><article><span>Позиций на складе</span><strong id="stockPositions">0</strong><small id="stockPositionsCaption">фактически есть на точке</small></article><article class="warning"><span id="lowStockLabel">Ниже лимита</span><strong id="lowStockCount">0</strong><small id="lowStockCaption">нужно заказать поставщику</small></article><article><span id="lastSupplyLabel">Последняя приёмка</span><strong id="lastSupplyTotal">0 сом</strong><small id="lastSupplyCaption">поставок пока нет</small></article></div>
               <article class="panel table-panel">
@@ -346,6 +347,13 @@
                 <div class="table-toolbar"><label class="admin-search"><svg class="ui-icon" aria-hidden="true"><use href="#ui-search"/></svg><input id="supplierSearch" type="search" placeholder="Название, ИНН или телефон" /></label><select id="supplierStatusFilter"><option value="active">Активные</option><option value="all">Все поставщики</option><option value="inactive">Архивные</option></select><span class="supplier-count"><b id="supplierCount">0</b> поставщиков</span></div>
                 <table class="data-table"><thead><tr><th>Поставщик</th><th>Доступ</th><th>Контакты</th><th>Адрес</th><th>Поставок</th><th>Сумма поставок</th><th>Долг</th><th>Статус</th><th></th></tr></thead><tbody id="suppliersTable"></tbody></table>
                 <div class="documents-empty hidden" id="suppliersEmpty"><svg class="ui-icon"><use href="#ui-users"/></svg><strong>Поставщиков пока нет</strong><p>Добавьте поставщика, чтобы использовать его в приходной накладной.</p></div>
+              </article>
+            </div>
+            <div class="stock-pane" id="stock-pane-packings">
+              <article class="panel table-panel">
+                <div class="document-toolbar"><div><h2>Фасовки</h2><p>Единицы закупки и количество базовых единиц внутри каждой фасовки</p></div><button class="primary-button" id="addPackingButton" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#ui-plus"/></svg>Добавить фасовку</button></div>
+                <table class="data-table"><thead><tr><th>Название</th><th>Единица</th><th>Количество в фасовке</th><th></th></tr></thead><tbody id="packingsTable"></tbody></table>
+                <div class="documents-empty hidden" id="packingsEmpty"><strong>Фасовок пока нет</strong><p>Добавьте упаковку, чтобы указывать её количество и цену в приходной накладной.</p></div>
               </article>
             </div>
           </section>
@@ -584,6 +592,15 @@
       </section>
     </div>
 
+    <div class="modal-backdrop hidden" id="packingModal">
+      <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="packingModalTitle">
+        <header><div><p>Склад · Фасовки</p><h2 id="packingModalTitle">Новая фасовка</h2></div><button class="modal-close icon-button" aria-label="Закрыть" data-close="packingModal" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#ui-close"/></svg></button></header>
+        <label class="full-label"><span>Название</span><input id="packingNameInput" type="text" maxlength="80" /></label>
+        <div class="modal-grid"><label><span>Единица измерения</span><select id="packingUnitInput"><option value="кг">кг</option><option value="л">л</option><option value="шт">шт</option></select></label><label><span>Количество</span><input id="packingQuantityInput" type="number" min="0.001" step="any" value="1" /></label></div>
+        <p class="catalog-field-help">Количество базовых единиц в одной фасовке. Например: пачка = 12 шт.</p>
+        <div class="modal-actions"><button class="secondary-action" data-close="packingModal" type="button">Отмена</button><button class="primary-button" id="savePackingButton" type="button">Сохранить</button></div>
+      </section>
+    </div>
     <div class="modal-backdrop supplier-modal-backdrop hidden" id="supplierModal">
       <section class="admin-modal supplier-modal">
         <header><div><p>Справочник поставщиков сети</p><h2 id="supplierModalTitle">Новый поставщик</h2></div><button class="modal-close icon-button" aria-label="Закрыть" data-close="supplierModal" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#ui-close"/></svg></button></header>
@@ -877,7 +894,7 @@
 
           <details class="catalog-disclosure">
             <summary><div><strong>Дополнительно</strong><small>Проценты потерь при обработке продукта</small></div><svg class="ui-icon" aria-hidden="true"><use href="#ui-chevron"/></svg></summary>
-            <div class="catalog-disclosure-body"><label><span>Категория ингредиентов</span><select id="ingredientCategoryInput"></select></label>              <label><span>Лимит остатка</span><input id="ingredientLimitInput" type="number" min="0" step="0.001" value="0" /></label>              <label><span>Штрихкод</span><input id="ingredientBarcodeInput" type="text" maxlength="64" /></label><div class="loss-grid"><label><span>Очистка, %</span><input id="lossCleanInput" type="number" min="0" max="99" value="0" /></label><label><span>Варка, %</span><input id="lossBoilInput" type="number" min="0" max="99" value="0" /></label><label><span>Жарка, %</span><input id="lossFryInput" type="number" min="0" max="99" value="0" /></label><label><span>Тушение / запекание, %</span><input id="lossBakeInput" type="number" min="0" max="99" value="0" /></label></div><section class="purchase-package-settings"><h3>Фасовки поставки</h3><p class="catalog-field-help">Например, пачка содержит 12 шт. В приходе можно указать пачки и цену за пачку.</p><div id="ingredientPurchasePackages"></div><button class="secondary-action" id="addIngredientPurchasePackage" type="button">Добавить фасовку</button></section><p class="catalog-field-help">Потери нужны для автоматического расчёта брутто по указанному нетто в составе блюда.</p></div>
+            <div class="catalog-disclosure-body"><label><span>Категория ингредиентов</span><select id="ingredientCategoryInput"></select></label>              <label><span>Лимит остатка</span><input id="ingredientLimitInput" type="number" min="0" step="0.001" value="0" /></label>              <label><span>Штрихкод</span><input id="ingredientBarcodeInput" type="text" maxlength="64" /></label><div class="loss-grid"><label><span>Очистка, %</span><input id="lossCleanInput" type="number" min="0" max="99" value="0" /></label><label><span>Варка, %</span><input id="lossBoilInput" type="number" min="0" max="99" value="0" /></label><label><span>Жарка, %</span><input id="lossFryInput" type="number" min="0" max="99" value="0" /></label><label><span>Тушение / запекание, %</span><input id="lossBakeInput" type="number" min="0" max="99" value="0" /></label></div><p class="catalog-field-help">Потери нужны для автоматического расчёта брутто по указанному нетто в составе блюда.</p></div>
           </details>
 
           <section class="catalog-form-section catalog-stock-section" id="ingredientOpeningBlock">
@@ -966,7 +983,7 @@
               <label><span>Штрихкод</span><input id="productBarcodeInput" type="text" inputmode="numeric" placeholder="Сканируйте или введите" /></label>
               <label><span>Единица измерения</span><select id="productUnitInput"><option value="шт">шт</option><option value="кг">кг</option><option value="л">л</option></select></label>
             </div>
-            <section class="purchase-package-settings"><h3>Фасовки поставки</h3><p class="catalog-field-help">Например, коробка содержит 12 шт. В приходе можно указать коробки и цену за коробку.</p><div id="productPurchasePackages"></div><button class="secondary-action" id="addProductPurchasePackage" type="button">Добавить фасовку</button></section>
+
             <div class="product-cover-controls"><span class="product-row-label">Обложка</span><div class="product-cover-content"><div id="productCoverPreview" aria-label="Обложка товара"></div><div class="product-cover-actions"><label class="product-upload-button" for="productPhotoInput">Загрузить фото</label><input id="productPhotoInput" class="product-file-input" type="file" accept="image/jpeg,image/png,image/webp" /><small>JPG, PNG, WebP · до 2 МБ</small><small id="productPhotoStatus" role="status" aria-live="polite"></small><button class="poster-action danger-button" id="removeProductPhoto" type="button">Удалить фото</button></div><label class="product-color-control"><input id="productColorInput" type="color" value="#5b8fbd" aria-label="Цвет обложки" /><span>Цвет</span></label></div></div>
             <div class="product-options catalog-checks"><label><input id="productWeightedInput" type="checkbox" /><span><strong>Весовой товар</strong></span></label><label><input id="productNoDiscountInput" type="checkbox" /><span><strong>Не применять скидки</strong></span></label></div>
           </section>
@@ -1176,7 +1193,7 @@
     <script src="custody.js?v=actions-15"></script>
     <script src="admin-filters.js?v=1"></script>
     <script src="admin-list-filters.js?v=catalog-reliability-20261121"></script>
-    <script src="admin.js?v=purchase-packaging-20261228"></script>
+    <script src="admin.js?v=poster-packings-20261228"></script>
     <script src="payroll.js?v=1"></script>
     <script src="pnl.js?v=1"></script>
     <script src="offline-review.js?v=1"></script>

@@ -395,7 +395,7 @@ def build_buffet_demo_state(existing_state: dict[str, Any], *, now: datetime | N
         "stations": stations,
         "logisticsState": {
             "requests": [], "branchStocks": {branch_id: stocks}, "branchCosts": {branch_id: costs},
-            "directOrders": [], "supplies": supplies, "pointTransfers": [], "inventories": inventories,
+            "directOrders": [], "supplies": supplies, "packings": [], "pointTransfers": [], "inventories": inventories,
             "batches": batches, "stockLedger": ledger, "supplyModel": "poster",
         },
         "sales": sales,

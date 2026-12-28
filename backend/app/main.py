@@ -218,7 +218,7 @@ def _authorize_staff_action(user: dict, action: str) -> None:
         required = "finance"
     elif action in {"category.upsert", "station.upsert", "preparation.upsert", "ingredient.upsert", "ingredient.import", "product.upsert", "product.group.upsert", "recipe.upsert", "recipe.group.upsert", "catalog.delete"}:
         required = "menu"
-    elif action in {"stock.writeoff", "supplier.upsert", "supply.create", "order.create", "order.approve", "order.send", "order.receive", "transfer.create", "transfer.approve", "transfer.dispatch", "transfer.receive", "inventory.start", "inventory.save", "inventory.submit", "inventory.cancel", "inventory.return", "inventory.post"}:
+    elif action in {"stock.writeoff", "supplier.upsert", "packing.upsert", "supply.create", "order.create", "order.approve", "order.send", "order.receive", "transfer.create", "transfer.approve", "transfer.dispatch", "transfer.receive", "inventory.start", "inventory.save", "inventory.submit", "inventory.cancel", "inventory.return", "inventory.post"}:
         required = "inventory"
     elif action.startswith("production.shift.") or action.startswith("custody.") or action in {"preparation.produce", "batch.create", "batch.transfer", "batch.close", "batch.release", "batch.serve", "batch.serve_many"}:
         required = "production"
