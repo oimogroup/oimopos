@@ -5256,7 +5256,7 @@ function ingredientOptions(selectedId, excludePreparationId = null) {
 const cookingMethods = {none:'Без обработки',clean:'Очистка',boil:'Варка',fry:'Жарка',bake:'Запекание'};
 // Keep the original precision until the displayed quantity is edited.
 function compositionQuantityAttributes(value) {
-  const displayed = value == null ? '' : Number(Number(value).toFixed(2));
+  const displayed = value == null ? '' : Number(Number(value).toFixed(6));
   return `value="${displayed}" data-quantity-display="${displayed}" data-quantity-raw="${value ?? ''}"`;
 }
 function compositionScale(item, net = false) {
@@ -5274,7 +5274,7 @@ function compositionQuantityValue(input) {
   return input.value === input.dataset.quantityDisplay ? input.dataset.quantityRaw : input.value;
 }
 function setCompositionQuantity(input, value) {
-  input.value = value == null ? '' : Number(Number(value).toFixed(2));
+  input.value = value == null ? '' : Number(Number(value).toFixed(6));
   input.dataset.quantityDisplay = input.value;
   input.dataset.quantityRaw = value ?? '';
 }
