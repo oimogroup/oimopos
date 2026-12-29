@@ -1049,6 +1049,11 @@ td small { margin-top: 3px; color: var(--muted); font-size: 11px; }
 #productModal .modifier-form-section .catalog-section-heading { grid-template-columns:minmax(0,1fr); }
 
 .catalog-add-row .ui-icon { width: 15px; height: 15px; }
+.catalog-editor .recipe-components-editor { border-radius: 6px 6px 0 0; }
+.composition-add-row { padding: 8px 10px; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 6px 6px; background: #fafafa; }
+.composition-add-row .catalog-add-row { min-height: 36px; padding: 5px 0; display: inline-flex; align-items: center; gap: 7px; color: #3478c8; border: 0; background: transparent; font-size: 13px; font-weight: 500; }
+.composition-add-row .catalog-add-row:hover { color: #245fa4; background: transparent; }
+
 .catalog-form-grid,
 .catalog-editor .recipe-form-grid,
 .catalog-editor .ingredient-form-grid,
