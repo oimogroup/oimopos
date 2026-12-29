@@ -5295,7 +5295,8 @@ function compositionRows(components, preparation = false) {
     const measure = compositionMeasure(item);
     const netMeasure = compositionMeasure(item, true);
     const net = CatalogUnits.netWeight(component,item);
-    return `<div class="component-editor-row ${preparation ? 'preparation-component-row' : ''}" data-method="${escapeHtml(component.method || 'none')}" data-component-index="${index}" data-preparation-component-index="${index}" data-scale="${scale}" data-gross-scale="${scale}" data-net-scale="${netScale}" data-piece-weight="${component.pieceWeightGrams || item?.pieceWeightGrams || 0}"><select class="${prefix}-ingredient">${ingredientOptions(componentSelectionValue(component), preparation ? editingPreparationId : null)}</select>${preparation ? `<select class="component-method" aria-label="Метод обработки">${Object.entries(cookingMethods).map(([key,label])=>`<option value="${key}" ${key === (component.method || 'none') ? 'selected' : ''}>${label}</option>`).join('')}</select>` : ''}<div class="composition-quantity"><input class="${prefix}-gross" aria-label="Брутто" type="number" min="0" step="any" ${compositionQuantityAttributes(Number(component.gross || 0)/scale)}><span>${measure}</span></div><div class="composition-quantity"><input class="${prefix}-net" aria-label="Нетто" type="number" min="0" step="any" ${compositionQuantityAttributes(net == null ? null : net/netScale)} placeholder="Нетто"><span>${netMeasure}</span></div><span class="component-cost">${money(componentCost(component))}</span><button class="remove-component icon-button danger-button" data-remove-preparation-component="${index}" type="button" aria-label="Удалить ингредиент">${uiIcon('close')}</button></div>`;
+    const selection = componentSelectionValue(component) || '';
+    return `<div class="component-editor-row ${preparation ? 'preparation-component-row' : ''}" data-method="${escapeHtml(component.method || 'none')}" data-component-index="${index}" data-preparation-component-index="${index}" data-scale="${scale}" data-gross-scale="${scale}" data-net-scale="${netScale}" data-piece-weight="${component.pieceWeightGrams || item?.pieceWeightGrams || 0}"><select class="${prefix}-ingredient">${selection ? '' : '<option value="" selected disabled>Выберите ингредиент</option>'}${ingredientOptions(selection, preparation ? editingPreparationId : null)}</select>${preparation ? `<select class="component-method" aria-label="Метод обработки">${Object.entries(cookingMethods).map(([key,label])=>`<option value="${key}" ${key === (component.method || 'none') ? 'selected' : ''}>${label}</option>`).join('')}</select>` : ''}<div class="composition-quantity"><input class="${prefix}-gross" aria-label="Брутто" type="number" min="0" step="any" ${compositionQuantityAttributes(Number(component.gross || 0)/scale)}><span>${measure}</span></div><div class="composition-quantity"><input class="${prefix}-net" aria-label="Нетто" type="number" min="0" step="any" ${compositionQuantityAttributes(net == null ? null : net/netScale)} placeholder="Нетто"><span>${netMeasure}</span></div><span class="component-cost">${money(componentCost(component))}</span><button class="remove-component icon-button danger-button" data-remove-preparation-component="${index}" type="button" aria-label="Удалить ингредиент">${uiIcon('close')}</button></div>`;
   }).join('');
 }
 function readComposition(editor, preparation = false) {
@@ -5389,7 +5390,7 @@ function openRecipeForm(recipeId = null) {
   $("#recipeStationInput").value = recipe ? recipeStation(recipe) : stationNames[0] || "";
   $("#recipePriceInput").value = recipe?.price || 0;
   $("#recipeYieldInput").value = "";
-  recipeDraftComponents = recipe ? structuredClone(recipe.components) : [{ ingredientId: ingredients[0]?.id, gross: 100, net: 100 }];
+  recipeDraftComponents = recipe ? structuredClone(recipe.components) : [{ ingredientId: "", gross: 100, net: 100 }];
   $("#deleteRecipeButton").classList.toggle("hidden", !recipe);
   renderRecipeComponentsEditor();
   window.RecipeVariants.open(recipe);
@@ -5408,6 +5409,7 @@ async function saveRecipeFormContent() {
   const modifierData = window.CatalogModifiers.read();
   if (!modifierData) return;
   syncRecipeDraftFromEditor();
+  if (recipeDraftComponents.some((component) => !componentSource(component))) { showToast("Выберите ингредиент в каждой строке состава"); return; }
   const name = $("#recipeNameInput").value.trim();
   const price = Math.max(0, Number($("#recipePriceInput").value || 0));
   const recipeYield = calculateRecipeYield();
@@ -5535,7 +5537,7 @@ function openPreparationForm(preparationId = null) {
   $("#preparationUsedInInput").value = preparation?.usedIn || "";
   preparationDraftComponents = preparation?.components?.length
     ? structuredClone(preparation.components)
-    : [{ ingredientId: ingredients[0]?.id, gross: 1000, net: 1000 }];
+    : [{ ingredientId: "", gross: 1000, net: 1000 }];
   $("#deletePreparationButton").classList.toggle("hidden", !preparation);
   $("#savePreparationButton").textContent = "Сохранить";
   renderPreparationComponentsEditor();
@@ -5550,6 +5552,7 @@ async function savePreparationForm() {
 async function savePreparationFormContent() {
   if (!CatalogCover.ready("preparation")) return;
   syncPreparationDraftFromEditor();
+  if (preparationDraftComponents.some((component) => !componentSource(component))) { showToast("Выберите ингредиент в каждой строке состава"); return; }
   const name = $("#preparationNameInput").value.trim();
   const station = $("#preparationStationInput").value;
   const outputYield = CatalogUnits.output(preparationDraftComponents,(_,component)=>componentSource(component));
@@ -7919,7 +7922,7 @@ $("#menuPageActionButton").addEventListener("click", () => {
 });
 $("#addComponentButton").addEventListener("click", () => {
   syncRecipeDraftFromEditor();
-  recipeDraftComponents.push({ ingredientId: ingredients[0]?.id, gross: 0, net: 0 });
+  recipeDraftComponents.push({ ingredientId: "", gross: 0, net: 0 });
   renderRecipeComponentsEditor();
 });
 $("#recipeComponentsEditor").addEventListener("input", updateRecipeLiveCalculation);
@@ -7945,13 +7948,7 @@ $("#deleteRecipeButton").addEventListener("click", () => {
 });
 $("#addPreparationComponentButton").addEventListener("click", () => {
   syncPreparationDraftFromEditor();
-  const usedIds = new Set(preparationDraftComponents.map((component) => component.ingredientId));
-  const ingredient = ingredients.find((entry) => !usedIds.has(entry.id));
-  if (!ingredient) {
-    showToast("Все ингредиенты уже добавлены в состав");
-    return;
-  }
-  preparationDraftComponents.push({ ingredientId: ingredient.id, gross: 100, net: 100 });
+  preparationDraftComponents.push({ ingredientId: "", gross: 100, net: 100 });
   renderPreparationComponentsEditor();
 });
 $("#preparationComponentsEditor").addEventListener("input", updatePreparationCalculation);
