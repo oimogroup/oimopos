@@ -837,7 +837,7 @@ function catalogStockUnitCost(identity) {
   }
   return quantity>0?value/quantity:known.length?known.reduce((sum,value)=>sum+value,0)/known.length:Number(ingredientById(identity)?.averageCost||0);
 }
-function componentCost(component) { return stockRecipeComponents({components:[component]}).reduce((sum,row)=>sum+row.gross/1000*catalogStockUnitCost(row.ingredientId),0); }
+function componentCost(component) { if (!componentSource(component)) return 0; return stockRecipeComponents({components:[component]}).reduce((sum,row)=>sum+row.gross/1000*catalogStockUnitCost(row.ingredientId),0); }
 function recipeCost(recipe) { return stockRecipeComponents(recipe).reduce((sum,row)=>sum+row.gross/1000*catalogStockUnitCost(row.ingredientId),0); }
 function foodCost(recipe) { return recipe.price ? recipeCost(recipe) / recipe.price * 100 : 0; }
 function markup(recipe) { const cost = recipeCost(recipe); return cost ? (recipe.price - cost) / cost * 100 : 0; }
@@ -5355,7 +5355,7 @@ function updateRecipeLiveCalculation(event) {
   const output = calculateRecipeYield();
   $('#recipeYieldInput').value = output == null ? '' : output / 1000;
   const price = Number($('#recipePriceInput').value || 0);
-  const cost = recipeCost({components:recipeDraftComponents});
+  const cost = recipeDraftComponents.reduce((sum, component) => sum + componentCost(component), 0);
   $('#recipeLiveCost').textContent = money(cost);
   $('#recipeLiveFoodCost').textContent = `${decimal(price ? cost/price*100 : 0)}%`;
   $('#recipeLiveMarkup').textContent = `${decimal(cost ? (price-cost)/cost*100 : 0)}%`;
@@ -5489,6 +5489,7 @@ function closePreparationComposition() {
 }
 
 function preparationIngredientCost(component) {
+  if (!componentSource(component)) return 0;
   return stockRecipeComponents({components:[component]}).reduce((sum,row)=>sum+row.gross/1000*catalogStockUnitCost(row.ingredientId),0);
 }
 
