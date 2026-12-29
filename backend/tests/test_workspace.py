@@ -243,7 +243,7 @@ def test_pos_open_orders_and_cash_movements_are_branch_scoped() -> None:
     assert finance_transaction["accountId"] == "finance-safe"
     assert finance_transaction["destinationAccountId"] == "finance-cash-b1"
 
-    apply_action(state, POS_MANAGER, "pos.order.remove", {"id": order_id})
+    apply_action(state, POS_MANAGER, "pos.order.remove", {"id": order_id, "reason": "Guest cancelled"})
     assert state["posState"]["openOrders"] == []
 
 

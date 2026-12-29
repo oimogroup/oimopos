@@ -116,6 +116,7 @@ class StaffRole(str, Enum):
 class EmployeePermissions(BaseModel):
     posAccess: bool = False
     posRefunds: bool = False
+    posCancelOrders: bool = False
     posCash: bool = False
     posSupply: bool = False
     reports: bool = False

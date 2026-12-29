@@ -1,0 +1,16 @@
+<!doctype html><meta charset="utf-8"><title>Cancellation permissions checks</title><pre id="results">RUNNING</pre><iframe id="fixture" src="/tests/pos-ui-smoke.html?preview=catalog&width=1280" style="width:1280px;height:900px"></iframe><script>
+fixture.onload=async()=>{const checks=[],check=(n,v)=>checks.push(`${v?'PASS':'FAIL'}:${n}`),pause=()=>new Promise(r=>setTimeout(r,50));try{
+await new Promise(r=>setTimeout(r,1500));const frame=fixture.contentDocument.querySelector('iframe'),w=frame.contentWindow,d=w.document;
+const base=await w.AshkanaApi.workspace(),order={id:'cancel-test',number:'З-0100',label:'Гость',branchId:'b1',items:[{id:'p1',name:'Вода',quantity:1}],createdAt:new Date().toISOString()};base.state.posState.openOrders=[order];base.state.posState.cancelledOrders=[];w.hydrateWorkspace(base);
+const shift={id:1,openingCash:0,openedAt:new Date().toISOString()},cashier={id:2,name:'Кассир',staffRole:'cashier',initials:'К',permissions:{posAccess:true,posCancelOrders:false,posRefunds:false}};
+w.activateOperator(cashier,shift);w.renderOpenOrders();check('cashier-cancel-button-hidden',!d.querySelector('[data-delete-order]'));
+let calls=[];w.AshkanaApi.action=async(action,payload)=>{calls.push({action,payload});return base};w.deleteOpenOrder(order.id);check('cashier-direct-cancel-blocked',calls.length===0&&!d.querySelector('#cancelOrderDialog').open);
+w.activateOperator({...cashier,permissions:{...cashier.permissions,posCancelOrders:true}},shift);w.renderOpenOrders();check('granted-cancel-button-visible',Boolean(d.querySelector('[data-delete-order]')));
+w.addProduct('p1');const cartTotal=w.cartTotal();let fail=true;
+w.AshkanaApi.action=async(action,payload)=>{calls.push({action,payload});if(fail)throw new Error('Нет связи');return {state:{...base.state,posState:{...base.state.posState,openOrders:[],cancelledOrders:[{...order,status:'cancelled',cancelledAt:new Date().toISOString(),cancelledBy:'Кассир',cancelReason:payload.reason}]}}}};
+d.querySelector('[data-delete-order]').click();check('cancel-reason-dialog',d.querySelector('#cancelOrderDialog').open);
+d.querySelector('#cancelOrderForm').requestSubmit();await pause();check('empty-reason-does-not-send',calls.length===0);
+d.querySelector('#cancelOrderReason').value='Гость отказался';d.querySelector('#cancelOrderForm').requestSubmit();await pause();check('failed-cancel-preserves-draft',d.querySelector('#cancelOrderDialog').open&&d.querySelector('#cancelOrderReason').value==='Гость отказался'&&d.querySelector('#cancelOrderError').textContent==='Нет связи');
+fail=false;d.querySelector('#cancelOrderForm').requestSubmit();await pause();check('cancel-retry-reuses-request',calls.length===2&&calls[0].payload.requestId===calls[1].payload.requestId);check('successful-cancel-has-history',!d.querySelector('#cancelOrderDialog').open&&d.querySelector('#cancelledOrderList').textContent.includes('Гость отказался')&&d.querySelector('#cancelledOrderList').textContent.includes('Кассир'));
+check('cancelling-other-order-keeps-current-cart',w.cartTotal()===cartTotal);
+}catch(e){checks.push('FAIL:'+e.stack)}results.textContent=checks.join('|')};</script>

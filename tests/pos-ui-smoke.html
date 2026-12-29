@@ -118,6 +118,7 @@
           }
           if (new URLSearchParams(location.search).get("preview") === "catalog") { frame.contentDocument.querySelector("#supplyDrawer").classList.add("hidden"); frame.contentWindow.mobilePosView("catalog"); }
           if (new URLSearchParams(location.search).get('preview') === 'functions') {frame.contentWindow.closeDrawer('#supplyDrawer');frame.contentWindow.openTerminalFunctions();}
+          if (new URLSearchParams(location.search).get('preview') === 'cancel-order') {const w=frame.contentWindow;w.closeDrawer('#supplyDrawer');w.eval('posState.openOrders.push({id:"layout-cancel",number:"З-0010",label:"Заказ гостя",items:[]})');w.deleteOpenOrder('layout-cancel');}
           if (new URLSearchParams(location.search).get("preview") === "archive") {
             const win=frame.contentWindow,doc=frame.contentDocument,response=await win.AshkanaApi.workspace();
             response.state.sales=[{id:'preview',number:55,cashier:'Айбек',createdAt:new Date().toISOString(),total:520,payments:[{method:'cash',amount:320},{method:'card',amount:200}],items:[{name:'Лагман домашний',quantity:2,price:250,unit:'порция'},{name:'Чай',quantity:1,price:20,unit:'шт'}]}];

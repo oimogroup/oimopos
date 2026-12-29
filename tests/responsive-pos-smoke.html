@@ -1,7 +1,7 @@
 <!doctype html><meta charset="utf-8"><title>Terminal responsive checks</title><pre id="results">RUNNING</pre><script>
 (async()=>{
  const results=[];
- for(const mode of ['catalog','checkout','supply','archive','production','production-many','pin','receiving','kitchen-shift','functions']){
+ for(const mode of ['catalog','checkout','supply','archive','production','production-many','pin','receiving','kitchen-shift','functions','cancel-order']){
   const outer=document.createElement('iframe');outer.style.cssText='width:390px;height:844px;border:0';document.body.append(outer);
   outer.src='/tests/pos-ui-smoke.html?preview='+mode;
   await new Promise(r=>outer.onload=r);await new Promise(r=>setTimeout(r,1800));
@@ -9,8 +9,9 @@
   for(const [width,height] of [[320,568],[360,640],[390,844],[600,800],[701,640],[768,1024],[820,600],[1024,600],[1024,768],[844,390],[1280,720],[1440,900]]){
    outer.style.width=width+'px';outer.style.height=height+'px';await new Promise(r=>setTimeout(r,70));
    const visible=el=>el.getBoundingClientRect().width&&el.getBoundingClientRect().height&&win.getComputedStyle(el).visibility!=='hidden';
-   let root=mode==='catalog'?doc.querySelector('.catalog-panel'):doc.querySelector(mode==='functions'?'#terminalFunctions':mode==='checkout'?'#paymentModal':mode==='supply'?'#supplyDrawer':mode==='archive'?'#historyDrawer':mode==='pin'?'#operatorLock':mode==='receiving'?'#receivingDrawer':mode==='kitchen-shift'?'#productionShiftDrawer':'#productionDrawer');
+   let root=mode==='catalog'?doc.querySelector('.catalog-panel'):doc.querySelector(mode==='cancel-order'?'#cancelOrderDialog':mode==='functions'?'#terminalFunctions':mode==='checkout'?'#paymentModal':mode==='supply'?'#supplyDrawer':mode==='archive'?'#historyDrawer':mode==='pin'?'#operatorLock':mode==='receiving'?'#receivingDrawer':mode==='kitchen-shift'?'#productionShiftDrawer':'#productionDrawer');
    const failures=[];
+   if(mode==='cancel-order'){const bounds=root.getBoundingClientRect();if(!root.open||bounds.bottom>height+1||bounds.top<0)failures.push('cancel dialog inaccessible');}
    if(mode==='functions'){
      const close=doc.querySelector('#closeFunctions').getBoundingClientRect();
      if(close.top<0||close.bottom>height||!close.width)failures.push('close inaccessible');

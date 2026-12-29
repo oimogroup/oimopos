@@ -4,7 +4,7 @@ const paymentLabels = { cash: "Наличные", card: "Банковская к
 let products = [];
 let sales = [];
 let workspaceState = null;
-let posState = { customers: [], openOrders: [], cashMovements: [] };
+let posState = { customers: [], openOrders: [], cancelledOrders: [], cashMovements: [] };
 let currentSession = null;
 let cart = new Map();
 let activeCategory = null;
@@ -34,13 +34,14 @@ const posIcon = (name) => `<svg class="ui-icon" aria-hidden="true"><use href="#p
 function operatorCan(permission) {
   if (!activeOperator) return false;
   if (activeOperator.staffRole === "production") {
-    if (["posCash", "posRefunds"].includes(permission)) return false;
+    if (["posCash", "posRefunds", "posCancelOrders"].includes(permission)) return false;
     if (["posAccess", "posSupply", "production"].includes(permission)) return true;
   }
   if (activeOperator.permissions && Object.prototype.hasOwnProperty.call(activeOperator.permissions, permission)) return Boolean(activeOperator.permissions[permission]);
   const defaults = {
     posAccess: ["branch_manager", "hall_admin", "waiter", "cashier"],
     posRefunds: ["branch_manager", "hall_admin"],
+    posCancelOrders: ["branch_manager", "hall_admin"],
     posCash: ["branch_manager", "hall_admin", "cashier"],
     posSupply: ["branch_manager"],
     production: ["branch_manager", "production"],
@@ -107,6 +108,7 @@ function hydrateWorkspace(response) {
   posState = {
     customers: workspaceState.posState?.customers || [],
     openOrders: workspaceState.posState?.openOrders || [],
+    cancelledOrders: workspaceState.posState?.cancelledOrders || [],
     cashMovements: workspaceState.posState?.cashMovements || [],
   };
   if (currentCustomer) currentCustomer = posState.customers.find((customer) => customer.id === currentCustomer.id) || null;
@@ -693,6 +695,10 @@ function orderTotal(order) {
 }
 
 function renderOpenOrders() {
+  const cancelled=posState.cancelledOrders || [];
+  $('#cancelledOrderHistory').classList.toggle('hidden',!cancelled.length);
+  $('#cancelledOrderCount').textContent=cancelled.length;
+  $('#cancelledOrderList').innerHTML=cancelled.slice(0,50).map(order=>`<article class="cancelled-order-entry"><strong>${escapeHtml(order.number)} · ${escapeHtml(order.label || 'Заказ')}</strong><small>${escapeHtml(new Date(order.cancelledAt).toLocaleString('ru-RU'))} · ${escapeHtml(order.cancelledBy)}</small><p>${escapeHtml(order.cancelReason)}</p><details><summary>Состав</summary><ul>${(order.items || []).map(item=>`<li>${escapeHtml(item.name || item.id)} × ${Number(item.quantity)}</li>`).join('')}</ul></details></article>`).join('')+(cancelled.length>50?'<p class="drawer-help">Показаны последние 50 отмен.</p>':'');
   const orders = posState.openOrders || [];
   $("#openOrdersCount").textContent = orders.length;
   $("#openOrdersCount").classList.toggle("hidden", !orders.length);
@@ -707,7 +713,7 @@ function renderOpenOrders() {
     return `<article class="open-order-card">
       <div><strong>${escapeHtml(order.label || order.number)}</strong><span>${escapeHtml(order.number)} · ${quantity} поз. · ${date.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}</span><small>${escapeHtml(order.customerName || "Без гостя")}${order.comment ? ` · ${escapeHtml(order.comment)}` : ""}</small></div>
       <b>${money(orderTotal(order))}</b><small>${escapeHtml(order.orderType === "delivery" ? `Доставка · ${order.deliveryArea}` : order.table || "")}${due ? ` · Готовность к ${due}` : ""}</small>${next ? `<button class="secondary-button" type="button" data-order-status="${next}" data-order-status-id="${escapeHtml(order.id)}">${labels[next]}</button>` : ""}
-      <div class="open-order-actions"><button class="primary-button" data-open-order="${escapeHtml(order.id)}" type="button">Открыть</button><button class="danger-button" data-delete-order="${escapeHtml(order.id)}" type="button">Удалить</button></div>
+      <div class="open-order-actions"><button class="primary-button" data-open-order="${escapeHtml(order.id)}" type="button">Открыть</button>${operatorCan('posCancelOrders')?`<button class="danger-button" data-delete-order="${escapeHtml(order.id)}" type="button">Отменить</button>`:''}</div>
     </article>`;
   }).join("") : `<div class="history-empty">Открытых заказов нет.</div>`;
 }
@@ -780,16 +786,38 @@ async function loadOpenOrder(orderId) {
   }
 }
 
-async function deleteOpenOrder(orderId) {
-  try {
-    const response = await window.AshkanaApi.action("pos.order.remove", { id: orderId });
-    hydrateWorkspace(response);
-    renderOpenOrders();
-    showToast("Открытый заказ удалён");
-  } catch (error) {
-    showToast(error.message || "Не удалось удалить заказ");
-  }
+let cancelOrderTarget=null,cancelOrderBusy=false,cancelOrderRequest=null;
+function deleteOpenOrder(orderId) {
+  if(!operatorCan('posCancelOrders')){showToast('Нет права отменять неоплаченные заказы');return;}
+  if(!allowProtectedAction('deleteOrder'))return;
+  const order=posState.openOrders.find(order=>order.id===orderId);if(!order)return;
+  cancelOrderTarget=orderId;
+  $('#cancelOrderName').textContent=`${order.number || ''} · ${order.label || 'Заказ'}`;
+  $('#cancelOrderReason').value='';$('#cancelOrderError').textContent='';
+  $('#cancelOrderDialog').showModal();$('#cancelOrderReason').focus();
 }
+$('#cancelOrderForm').addEventListener('submit',async event=>{
+  event.preventDefault();
+  if(cancelOrderBusy||!cancelOrderTarget)return;
+  if(!operatorCan('posCancelOrders')||!allowProtectedAction('deleteOrder'))return;
+  const reason=$('#cancelOrderReason').value.trim();
+  if(reason.length<3){$('#cancelOrderError').textContent='Укажите причину не короче 3 символов';return;}
+  const signature=JSON.stringify([cancelOrderTarget,reason,activeOperator?.id]);
+  if(cancelOrderRequest?.signature!==signature)cancelOrderRequest={signature,requestId:crypto.randomUUID()};
+  const id=cancelOrderTarget;
+  cancelOrderBusy=true;$('#cancelOrderForm').querySelectorAll('button,textarea').forEach(el=>el.disabled=true);
+  try {
+    const response = await window.AshkanaApi.action("pos.order.remove", { id,reason,requestId:cancelOrderRequest.requestId });
+    hydrateWorkspace(response);
+    if(currentOpenOrderId===id)startNewOrder();
+    renderWorkspace();$('#cancelOrderDialog').close();cancelOrderTarget=null;cancelOrderRequest=null;
+    showToast('Заказ отменён. Причина сохранена в истории');
+  } catch (error) {
+    $('#cancelOrderError').textContent=error.message || 'Не удалось подтвердить отмену';
+  }finally{cancelOrderBusy=false;$('#cancelOrderForm').querySelectorAll('button,textarea').forEach(el=>el.disabled=false);}
+});
+for(const id of ['closeCancelOrder','keepCancelOrder'])$('#'+id).onclick=()=>{if(!cancelOrderBusy)$('#cancelOrderDialog').close();};
+$('#cancelOrderDialog').addEventListener('cancel',event=>{if(cancelOrderBusy)event.preventDefault();});
 
 function renderCustomers() {
   const query = $("#customerSearch").value.trim().toLowerCase();
@@ -1431,7 +1459,7 @@ function renderHistory() {
   const sale=filtered.find(sale=>sale.id===selectedReceiptId);
   if (!sale) { $("#archiveDetails").innerHTML='<p class="history-empty">Выберите другую смену или измените фильтр</p>';return; }
   const line=(label,value)=>`<div class="archive-total-line"><span>${label}</span><strong>${value}</strong></div>`;
-  $("#archiveDetails").innerHTML=`<header class="archive-detail-header"><h2>Чек №${escapeHtml(sale.number)}</h2><button id="archivePrint" class="secondary-button" type="button">Печать чека</button><span>${sale.refundedAt?'Возврат':'Оплачен'}</span></header><dl class="archive-meta"><dt>Кассир</dt><dd>${escapeHtml(sale.cashier||'Не указан')}</dd>${sale.openedAt?`<dt>Открыт</dt><dd>${escapeHtml(new Date(sale.openedAt).toLocaleString('ru-RU'))}</dd>`:''}<dt>Закрыт</dt><dd>${escapeHtml(receiptHistoryDate(sale))}</dd>${sale.customerName?`<dt>Гость</dt><dd>${escapeHtml(sale.customerName)}</dd>`:''}${sale.table?`<dt>Стол</dt><dd>${escapeHtml(sale.table)}</dd>`:''}</dl><div class="archive-items"><table><thead><tr><th>Наименование</th><th>Кол-во</th><th>Цена</th><th>Итого</th></tr></thead><tbody>${(sale.items||[]).map(item=>`<tr><td>${escapeHtml(item.name)}</td><td>${Number(item.quantity).toLocaleString('ru-RU')} ${escapeHtml(item.unit||'')}</td><td>${money(item.price)}</td><td>${money(Number(item.price)*Number(item.quantity))}</td></tr>`).join('')}</tbody></table></div><div class="archive-totals">${sale.discountAmount?line('Скидка','−'+money(sale.discountAmount)):''}${sale.serviceAmount?line('Обслуживание',money(sale.serviceAmount)):''}${sale.deliveryAmount?line('Доставка',money(sale.deliveryAmount)):''}${sale.rounding?line('Округление','−'+money(sale.rounding)):''}${line('Итого',money(sale.total))}</div><h3>Оплата</h3>${salePaymentParts(sale).filter(part=>Number(part.amount)>0).map(part=>line(escapeHtml(paymentLabels[part.method] || part.method),money(part.amount))).join('')}${Number(sale.change)>0?line('Сдача',money(sale.change)):''}${sale.comment?`<p class="archive-comment">${escapeHtml(sale.comment)}</p>`:''}${sale.refundedAt?`<p class="archive-refund">Возврат · ${escapeHtml(new Date(sale.refundedAt).toLocaleString('ru-RU'))}<br>${escapeHtml(sale.refundedBy||'')} · ${escapeHtml(sale.refundReason||'')}</p>`:sale.paymentMethod !== 'external' && operatorCan('posRefunds')?`<details class="archive-refund"><summary>Оформить возврат</summary><form data-refund-form="${escapeHtml(sale.id)}"><input name="reason" required maxlength="200" placeholder="Причина возврата"><button class="danger-button" type="submit">Подтвердить возврат</button></form></details>`:''}`;
+  $("#archiveDetails").innerHTML=`<header class="archive-detail-header"><h2>Чек №${escapeHtml(sale.number)}</h2><button id="archivePrint" class="secondary-button" type="button">Печать чека</button><span>${sale.refundedAt?'Возврат':'Оплачен'}</span></header><dl class="archive-meta"><dt>Кассир</dt><dd>${escapeHtml(sale.cashier||'Не указан')}</dd>${sale.openedAt?`<dt>Открыт</dt><dd>${escapeHtml(new Date(sale.openedAt).toLocaleString('ru-RU'))}</dd>`:''}<dt>Закрыт</dt><dd>${escapeHtml(receiptHistoryDate(sale))}</dd>${sale.customerName?`<dt>Гость</dt><dd>${escapeHtml(sale.customerName)}</dd>`:''}${sale.table?`<dt>Стол</dt><dd>${escapeHtml(sale.table)}</dd>`:''}</dl><div class="archive-items"><table><thead><tr><th>Наименование</th><th>Кол-во</th><th>Цена</th><th>Итого</th></tr></thead><tbody>${(sale.items||[]).map(item=>`<tr><td>${escapeHtml(item.name)}</td><td>${Number(item.quantity).toLocaleString('ru-RU')} ${escapeHtml(item.unit||'')}</td><td>${money(item.price)}</td><td>${money(Number(item.price)*Number(item.quantity))}</td></tr>`).join('')}</tbody></table></div><div class="archive-totals">${sale.discountAmount?line('Скидка','−'+money(sale.discountAmount)):''}${sale.serviceAmount?line('Обслуживание',money(sale.serviceAmount)):''}${sale.deliveryAmount?line('Доставка',money(sale.deliveryAmount)):''}${sale.rounding?line('Округление','−'+money(sale.rounding)):''}${line('Итого',money(sale.total))}</div><h3>Оплата</h3>${salePaymentParts(sale).filter(part=>Number(part.amount)>0).map(part=>line(escapeHtml(paymentLabels[part.method] || part.method),money(part.amount))).join('')}${Number(sale.change)>0?line('Сдача',money(sale.change)):''}${sale.comment?`<p class="archive-comment">${escapeHtml(sale.comment)}</p>`:''}${sale.refundedAt?`<p class="archive-refund">Возврат · ${escapeHtml(new Date(sale.refundedAt).toLocaleString('ru-RU'))}<br>${escapeHtml(sale.refundedBy||'')} · ${escapeHtml(sale.refundReason||'')}</p>`:sale.paymentMethod !== 'external' && operatorCan('posRefunds')?`<details class="archive-refund"><summary>Оформить возврат</summary><p class="drawer-help">По карте и QR деньги возвращаются отдельно через банк или платёжный терминал. Готовые блюда автоматически на раздачу не возвращаются.</p><form data-refund-form="${escapeHtml(sale.id)}"><input name="reason" required maxlength="200" placeholder="Причина возврата"><button class="danger-button" type="submit">Подтвердить возврат</button></form></details>`:''}`;
   const historyGroup = receiptHistoryGroup(sale);
   $('#archiveDetails .archive-meta').insertAdjacentHTML('afterbegin', `<dt>Смена</dt><dd>${escapeHtml(historyGroup.title || historyShiftTitle(historyGroup.shift))}<small class="archive-shift-caption">${escapeHtml(historyGroup.caption ?? historyShiftCaption(historyGroup.shift))}</small></dd>`);
 }
@@ -1440,6 +1468,8 @@ async function refundSale(event) {
   const form = event.target.closest("[data-refund-form]");
   if (!form) return;
   event.preventDefault();
+  if(!operatorCan('posRefunds')){showToast('Нет права возвращать оплаченные чеки');return;}
+  if(!allowProtectedAction('refund'))return;
   const button = form.querySelector("button");
   button.disabled = true;
   try {
@@ -1447,7 +1477,7 @@ async function refundSale(event) {
     hydrateWorkspace(response);
     renderWorkspace();
     renderCashDrawer();
-    showToast("Возврат оформлен, остатки восстановлены");
+    showToast("Возврат оформлен");
   } catch (error) {
     showToast(error.message || "Не удалось оформить возврат");
   } finally {

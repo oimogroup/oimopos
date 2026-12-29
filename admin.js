@@ -2795,11 +2795,11 @@ const employeeRoleProfiles = {
   cashier: { label: "Кассир", title: "Права кассира", description: "Входит на уже авторизованном терминале по личному PIN. Продажи и чеки записываются на его имя." }
 };
 
-const employeePermissionKeys = ["posAccess", "posRefunds", "posCash", "posSupply", "reports", "menu", "inventory", "production", "finance", "employees", "registers", "settings"];
+const employeePermissionKeys = ["posAccess", "posRefunds", "posCancelOrders", "posCash", "posSupply", "reports", "menu", "inventory", "production", "finance", "employees", "registers", "settings"];
 const employeeAdminPermissionKeys = ["reports", "menu", "inventory", "production", "finance", "employees", "registers", "settings"];
 const employeePermissionDefaults = {
-  branch_manager: { posAccess: true, posRefunds: true, posCash: true, posSupply: true, reports: true, menu: true, inventory: true, production: true, finance: true, employees: true, registers: true, settings: true },
-  hall_admin: { posAccess: true, posRefunds: true, posCash: true },
+  branch_manager: { posAccess: true, posRefunds: true, posCancelOrders: true, posCash: true, posSupply: true, reports: true, menu: true, inventory: true, production: true, finance: true, employees: true, registers: true, settings: true },
+  hall_admin: { posAccess: true, posRefunds: true, posCancelOrders: true, posCash: true },
   waiter: { posAccess: true },
   cashier: { posAccess: true, posCash: true },
   storekeeper: { inventory: true },
@@ -2809,7 +2809,7 @@ const employeePermissionDefaults = {
 
 function normalizeEmployeePermissions(value, role = "cashier") {
   const source = value && typeof value === "object" ? value : employeePermissionDefaults[role] || {};
-  return Object.fromEntries(employeePermissionKeys.map((key) => [key, Boolean(source[key])]));
+  return Object.fromEntries(employeePermissionKeys.map((key) => [key, Boolean(key === "posCancelOrders" && !Object.hasOwn(source,key) ? employeePermissionDefaults[role]?.posCancelOrders : source[key])]));
 }
 
 function readEmployeePermissions() {
@@ -7975,7 +7975,9 @@ $("#saveStationButton").addEventListener("click", saveStationForm);
 $("#deleteStationButton").addEventListener("click", () => {
   if (editingStationName) requestCatalogDelete("station", editingStationName, editingStationName);
 });
-$("#ingredientUnitInput").addEventListener("change", updateIngredientOpeningTotal);
+$("#ingredientUnitInput").addEventListener("change", () => {
+  updateIngredientOpeningTotal();
+});
 $("#ingredientStockInput").addEventListener("input", updateIngredientOpeningTotal);
 $("#ingredientCostInput").addEventListener("input", updateIngredientOpeningTotal);
 $("#saveIngredientButton").addEventListener("click", saveIngredientForm);

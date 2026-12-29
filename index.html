@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="mobile-ux.css?v=1" />
     <link rel="stylesheet" href="/ui-theme.css?v=8" />
   <link rel="stylesheet" href="/brand.css?v=1">
-  <link rel="stylesheet" href="pos-compact.css?v=8">
+  <link rel="stylesheet" href="pos-compact.css?v=9">
 <link rel="icon" href="/favicon.svg?v=4">
 <link id="posManifest" rel="manifest" crossorigin="use-credentials">
 <meta name="theme-color" content="#202123">
@@ -267,8 +267,10 @@
         <div class="modal-header"><div><p class="eyebrow">Заказы</p><h2>Открытые чеки</h2></div><button class="icon-button" id="closeOpenOrdersButton" type="button" aria-label="Закрыть"><svg class="ui-icon"><use href="#pos-close"/></svg></button></div>
         <p class="drawer-help">Отложенные заказы доступны кассирам этой точки. Откройте заказ, чтобы продолжить продажу.</p>
         <div class="open-orders-list" id="openOrdersList"></div>
+        <details id="cancelledOrderHistory" class="cancelled-order-history hidden"><summary>Отменённые заказы · <span id="cancelledOrderCount">0</span></summary><div id="cancelledOrderList"></div></details>
       </aside>
     </div>
+    <dialog id="cancelOrderDialog" class="order-options-dialog" aria-labelledby="cancelOrderTitle"><form id="cancelOrderForm"><header><h2 id="cancelOrderTitle">Отменить заказ?</h2><button id="closeCancelOrder" type="button" class="icon-button" aria-label="Закрыть">×</button></header><p id="cancelOrderName"></p><p class="cancel-order-help">Заказ не оплачен. Состав и причина останутся в истории. Приготовленная еда автоматически не списывается.</p><label>Причина отмены<textarea id="cancelOrderReason" required minlength="3" maxlength="500" rows="3" placeholder="Например, гость отказался"></textarea></label><p id="cancelOrderError" role="alert"></p><footer><button id="keepCancelOrder" type="button" class="secondary-button">Оставить заказ</button><button id="submitCancelOrder" type="submit" class="danger-button">Отменить заказ</button></footer></form></dialog>
 
     <div class="drawer-backdrop hidden" id="customerDrawer">
       <aside class="poster-drawer">
@@ -542,13 +544,13 @@
     <script src="numeric-inputs.js?v=1"></script>
     <script src="api-client.js?v=catalog-integrity-20261121"></script>
     <script src="catalog-cover.js?v=photo-upload-2"></script>
-    <script src="company-settings.js?v=modifiers-1"></script>
+    <script src="company-settings.js?v=cancel-orders-20261123"></script>
     <script src="receipt-printing.js?v=photo-upload-1"></script>
     <dialog id="offlineDetails" class="offline-dialog"><header><h2>Связь и сохранённые чеки</h2><button type="button" id="offlineDetailsClose" aria-label="Закрыть">×</button></header><p id="offlineMessage" role="status"></p><div id="offlineQueue"></div><footer><button type="button" id="offlineExportButton">Скачать копию очереди</button><button type="button" id="offlineSyncButton">Проверить связь и отправить</button></footer><small>Не очищайте данные браузера и не удаляйте приложение, пока есть неотправленные чеки. Удаление данных устройства удаляет его локальную очередь.</small></dialog>
     <script src="composition-core.js?v=catalog-reliability-20261121"></script>
     <script src="offline-pos-core.js?v=catalog-reliability-20261121"></script>
     <script src="offline-pos.js?v=1"></script>
-    <script src="app.js?v=compact-receiving-20261123"></script>
+    <script src="app.js?v=cancel-orders-20261123"></script>
     <script src="pos-supply-photo.js?v=1"></script>
     <script src="work-time.js?v=1"></script>
   </body>

@@ -54,8 +54,8 @@ POS_OPERATOR_COOKIE = "ashkana_pos_operator"
 
 ADMIN_PERMISSION_KEYS = ("reports", "menu", "inventory", "production", "finance", "employees", "registers", "settings")
 PERMISSION_DEFAULTS = {
-    "branch_manager": {"posAccess": True, "posRefunds": True, "posCash": True, "posSupply": True, **{key: True for key in ADMIN_PERMISSION_KEYS}},
-    "hall_admin": {"posAccess": True, "posRefunds": True, "posCash": True},
+    "branch_manager": {"posAccess": True, "posRefunds": True, "posCancelOrders": True, "posCash": True, "posSupply": True, **{key: True for key in ADMIN_PERMISSION_KEYS}},
+    "hall_admin": {"posAccess": True, "posRefunds": True, "posCancelOrders": True, "posCash": True},
     "waiter": {"posAccess": True},
     "cashier": {"posAccess": True, "posCash": True},
     "storekeeper": {"inventory": True},
@@ -63,17 +63,20 @@ PERMISSION_DEFAULTS = {
     "marketer": {"reports": True, "menu": True},
     "pos_terminal": {},
 }
-ALL_PERMISSION_KEYS = ("posAccess", "posRefunds", "posCash", "posSupply", *ADMIN_PERMISSION_KEYS)
+ALL_PERMISSION_KEYS = ("posAccess", "posRefunds", "posCancelOrders", "posCash", "posSupply", *ADMIN_PERMISSION_KEYS)
 
 
 def _normalized_permissions(staff_role: str | None, raw: dict | None = None) -> dict[str, bool]:
     permissions = {key: False for key in ALL_PERMISSION_KEYS}
     permissions.update(PERMISSION_DEFAULTS.get(staff_role or "", {}))
     if isinstance(raw, dict) and raw:
+        legacy_cancel = permissions.get('posCancelOrders', False)
         permissions.update({key: bool(raw.get(key)) for key in ALL_PERMISSION_KEYS})
+        if 'posCancelOrders' not in raw:
+            permissions['posCancelOrders'] = legacy_cancel
     if staff_role == "production":
         permissions.update({key: False for key in ADMIN_PERMISSION_KEYS})
-        permissions.update(posAccess=True, posSupply=True, production=True, posRefunds=False, posCash=False)
+        permissions.update(posAccess=True, posSupply=True, production=True, posRefunds=False, posCancelOrders=False, posCash=False)
     return permissions
 
 
@@ -205,7 +208,7 @@ def _authorize_staff_action(user: dict, action: str) -> None:
             raise HTTPException(status_code=403, detail="Приёмка доступна кассиру на открытой смене")
         return
     pos_permissions = {
-        "sale.import": "posAccess", "sale.create": "posAccess", "pos.order.save": "posAccess", "pos.order.remove": "posAccess", "pos.order.status": "posAccess",
+        "sale.import": "posAccess", "sale.create": "posAccess", "pos.order.save": "posAccess", "pos.order.remove": "posCancelOrders", "pos.order.status": "posAccess",
         "pos.customer.upsert": "posAccess", "sale.refund": "posRefunds", "pos.cash.movement": "posCash",
     }
     if action == "supply.create" and user.get("register_id"):
@@ -2465,13 +2468,13 @@ def workspace_action(
     compact_catalog: bool = False,
 ) -> dict:
     _check_origin(request)
-    if command.action in {"sale.create", "sale.import"} and request.headers.get("X-Ashkana-Client") != "pos":
+    if command.action in {"sale.create", "sale.import", "sale.refund", "pos.order.remove"} and request.headers.get("X-Ashkana-Client") != "pos":
         raise HTTPException(status_code=403, detail="Продажи проводятся через терминал с кассиром и сменой")
     tenant_id = _tenant_user(user)
     locked_workspace = _workspace_row(connection, tenant_id, for_update=True)
     acting_user = user
     previous_operation = None
-    replayable_operations = {"stock.writeoff", "supply.create", "batch.create", "preparation.produce", "pos.cash.movement"}
+    replayable_operations = {"stock.writeoff", "supply.create", "batch.create", "preparation.produce", "pos.cash.movement", "pos.order.remove"}
     pos_actions = {
         "work.shift.open", "work.shift.close",
         "pos.receiving.accept", "pos.receiving.reject", "pos.serving.writeoff", "pos.serving.surplus",

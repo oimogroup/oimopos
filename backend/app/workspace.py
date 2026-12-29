@@ -339,6 +339,7 @@ def _ensure_pos(state: dict[str, Any]) -> dict[str, Any]:
     pos = state.setdefault("posState", {})
     pos.setdefault("customers", [])
     pos.setdefault("openOrders", [])
+    pos.setdefault("cancelledOrders", [])
     pos.setdefault("cashMovements", [])
     return pos
 
@@ -635,7 +636,7 @@ def visible_state(state: dict[str, Any], user: dict[str, Any]) -> dict[str, Any]
         customer["discountPercent"] = customer_discount(state, customer)
     if user["role"] != "owner":
         pos["customers"] = [c for c in pos["customers"] if not c.get("archivedAt")]
-    for records in (output["logisticsState"].get("batches", []), output["logisticsState"].get("supplies", []), output["logisticsState"].get("preparationProductions", []), output["logisticsState"].get("writeoffs", []), pos["cashMovements"]):
+    for records in (output["logisticsState"].get("batches", []), output["logisticsState"].get("supplies", []), output["logisticsState"].get("preparationProductions", []), output["logisticsState"].get("writeoffs", []), pos["cashMovements"], pos['cancelledOrders']):
         for record in records:
             for key in ("requestId", "requestPayload", "requestActorId", "requestRegisterId"):
                 record.pop(key, None)
@@ -703,6 +704,7 @@ def visible_state(state: dict[str, Any], user: dict[str, Any]) -> dict[str, Any]
     logistics["stockLedger"] = [entry for entry in logistics.get("stockLedger", []) if entry.get("branchId") == branch_id]
     output["sales"] = [sale for sale in output["sales"] if sale.get("branchId") == branch_id]
     pos["openOrders"] = [order for order in pos["openOrders"] if order.get("branchId") == branch_id]
+    pos["cancelledOrders"] = [order for order in pos["cancelledOrders"] if order.get("branchId") == branch_id]
     pos["cashMovements"] = [movement for movement in pos["cashMovements"] if movement.get("branchId") == branch_id]
     finance = output.get("financeState", {})
     output["financeState"] = {
@@ -902,6 +904,7 @@ def operation_replay(state, user, action, payload):
         "stock.writeoff": (state.get("logisticsState", {}).get("writeoffs", []), "stock_writeoff"),
         "supply.create": (state.get("logisticsState", {}).get("supplies", []), "supplier_receipt"),
         "pos.cash.movement": (state.get("posState", {}).get("cashMovements", []), "pos_cash_movement"),
+        "pos.order.remove": (state.get("posState", {}).get("cancelledOrders", []), "pos_cancelled_order"),
     }
     if action not in collections:
         return None
@@ -936,6 +939,12 @@ def freeze_batch_portions(state):
 
 
 def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, payload: dict[str, Any]) -> tuple[str, str | None]:
+    if action == 'pos.order.remove':
+        from .order_permissions import can_cancel_orders
+        _require(can_cancel_orders(user), 'Нет права отменять неоплаченные заказы', 403)
+        previous = operation_replay(state, user, action, payload)
+        if previous:
+            return previous
     if action.startswith("marketing."):
         from .marketing import apply
         return apply(state, user, action, payload)
@@ -976,7 +985,7 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
 
     security_keys = {"sale.refund": "refund", "pos.customer.upsert": "addCustomer", "supply.create": "addSupply", "pos.order.remove": "deleteOrder", "sale.create": "closeReceipt"}
     try:
-        if action in security_keys and user.get("register_id"):
+        if action in security_keys and (user.get("register_id") or action in {'sale.refund', 'pos.order.remove'}):
             require_manager(state, user, security_keys[action])
         if action in {"sale.create", "pos.order.save"} and payload.get("customerId"):
             customer_for_policy = _find(pos["customers"], payload.get("customerId"))
@@ -2361,10 +2370,11 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
             seen.add(key)
             normalized_items.append({"id": item_id, "quantity": quantity, "lotId": raw.get("lotId"), "modifiers": modifier_selection, "name": item["name"], **_station_route(state, item, branch_id)})
         order = _find(pos["openOrders"], payload.get("id"))
+        _require(not payload.get('id') or order is not None, 'Заказ уже оплачен, отменён или недоступен. Обновите список', 409)
         if order is None:
             order = {
                 "id": f"open-order-{uuid4()}",
-                "number": _next_number("З", pos["openOrders"]),
+                "number": _next_number("З", [*pos["openOrders"], *pos['cancelledOrders']]),
                 "createdAt": _now(), "createdBy": actor, "openedById": user.get("id"),
             }
             pos["openOrders"].insert(0, order)
@@ -2404,8 +2414,15 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
         branch_id = _branch_user(user)
         order = _find(pos["openOrders"], payload.get("id"))
         _require(order and order.get("branchId") == branch_id, "Заказ не найден", 404)
+        reason = str(payload.get('reason', '')).strip()
+        _require(3 <= len(reason) <= 500, 'Укажите причину отмены (от 3 до 500 символов)')
+        cancelled = {**deepcopy(order), 'status':'cancelled', 'previousStatus':order.get('status'),
+                     'cancelledAt':_now(), 'cancelledBy':actor, 'cancelledById':user.get('id'),
+                     'cancelRegisterId':user.get('register_id'), 'cancelShiftId':user.get('shift_id'), 'cancelReason':reason}
+        _record_operation_request(cancelled,user,payload)
+        pos['cancelledOrders'].insert(0,cancelled)
         pos["openOrders"].remove(order)
-        return "pos_open_order", str(order["id"])
+        return "pos_cancelled_order", str(order["id"])
 
     if action == "pos.cash.movement":
         branch_id = _branch_user(user)

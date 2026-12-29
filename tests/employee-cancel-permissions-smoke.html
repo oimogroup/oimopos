@@ -1,0 +1,12 @@
+<!doctype html><meta charset="utf-8"><pre id="results">RUNNING</pre><iframe id="app" src="../admin.html?test=1#employees" style="width:1280px;height:900px"></iframe><script>
+app.onload=()=>{const w=app.contentWindow,d=w.document,c=[];const check=(n,v)=>c.push(`${v?'PASS':'FAIL'}:${n}`);try{
+d.querySelector('#addEmployeeButton').click();const role=d.querySelector('#employeeRoleInput'),cancel=d.querySelector('[data-employee-permission="posCancelOrders"]'),refund=d.querySelector('[data-employee-permission="posRefunds"]');
+check('separate-cancel-and-refund-controls',Boolean(cancel)&&Boolean(refund)&&cancel!==refund);
+role.value='cashier';role.dispatchEvent(new w.Event('change',{bubbles:true}));check('cashier-default-denies-cancel-and-refund',!cancel.checked&&!refund.checked);
+cancel.checked=true;const permissions=w.readEmployeePermissions();check('cancel-grant-does-not-grant-refund',permissions.posCancelOrders===true&&permissions.posRefunds===false);
+role.value='branch_manager';role.dispatchEvent(new w.Event('change',{bubbles:true}));check('manager-default-allows-both',cancel.checked&&refund.checked);
+role.value='hall_admin';role.dispatchEvent(new w.Event('change',{bubbles:true}));check('hall-admin-default-allows-both',cancel.checked&&refund.checked);
+role.value='production';role.dispatchEvent(new w.Event('change',{bubbles:true}));check('production-default-denies-both',!cancel.checked&&!refund.checked);
+check('legacy-manager-template-keeps-cancel',w.normalizeEmployeePermissions({posAccess:true},'branch_manager').posCancelOrders);
+check('explicit-manager-denial-is-kept',!w.normalizeEmployeePermissions({posCancelOrders:false},'branch_manager').posCancelOrders);
+}catch(e){c.push('FAIL:'+e.stack)}results.textContent=c.join('|')};</script>
