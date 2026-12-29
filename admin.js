@@ -5688,7 +5688,7 @@ function supplyPackageFor(item, key) {
 
 function renderPackings() {
   const rows = logisticsState.packings || [];
-  $("#packingsTable").innerHTML = rows.map((pack) => `<tr><td><strong>${escapeHtml(pack.name)}</strong></td><td>${escapeHtml(pack.unit)}</td><td>${decimal(pack.quantity, 3)} ${escapeHtml(pack.unit)}</td><td><button class="secondary-action" type="button" data-edit-packing="${escapeHtml(pack.id)}">Изменить</button></td></tr>`).join("");
+  $("#packingsTable").innerHTML = rows.map((pack) => `<tr><td><strong>${escapeHtml(pack.name)}</strong></td><td>${escapeHtml(pack.unit)}</td><td>${decimal(pack.quantity, 3)} ${escapeHtml(pack.unit)}</td><td><div class="table-actions"><button class="secondary-action" type="button" data-edit-packing="${escapeHtml(pack.id)}">Изменить</button><button class="danger-button" type="button" data-delete-packing="${escapeHtml(pack.id)}">Удалить</button></div></td></tr>`).join("");
   $("#packingsEmpty").classList.toggle("hidden", rows.length > 0);
 }
 
@@ -5701,6 +5701,20 @@ function openPackingForm(id = "") {
   $("#packingQuantityInput").value = packing?.quantity || 1;
   $("#packingModal").classList.remove("hidden");
   $("#packingNameInput").focus();
+}
+
+async function deletePacking(id) {
+  const packing = (logisticsState.packings || []).find((row) => String(row.id) === String(id));
+  if (!packing || !window.confirm(`Удалить фасовку «${packing.name}»?`)) return;
+  if (serverMode) {
+    const response = await runServerAction("packing.delete", { id: packing.id });
+    if (!response) return;
+  } else {
+    logisticsState.packings = (logisticsState.packings || []).filter((row) => String(row.id) !== String(id));
+    saveLogisticsState();
+  }
+  renderPackings();
+  showToast("Фасовка удалена");
 }
 
 async function savePacking() {
@@ -7604,7 +7618,7 @@ $("#supplierSearch").addEventListener("input", renderSuppliers);
 $("#supplierStatusFilter").addEventListener("change", renderSuppliers);
 $("#addPackingButton").addEventListener("click", () => openPackingForm());
 $("#savePackingButton").addEventListener("click", savePacking);
-document.addEventListener("click", (event) => { const button = event.target.closest("[data-edit-packing]"); if (button) openPackingForm(button.dataset.editPacking); });
+document.addEventListener("click", (event) => { const button = event.target.closest("[data-edit-packing]"); if (button) openPackingForm(button.dataset.editPacking); const deleteButton = event.target.closest("[data-delete-packing]"); if (deleteButton) deletePacking(deleteButton.dataset.deletePacking); });
 $("#addSupplierButton").addEventListener("click", () => openSupplierForm());
 $("#suppliersTable").addEventListener("click", (event) => {
   const button = event.target.closest("[data-supplier-edit]");

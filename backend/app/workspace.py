@@ -1176,6 +1176,14 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
         packing.update({"name": name, "unit": unit, "quantity": quantity})
         return "packing", str(packing["id"])
 
+    if action == "packing.delete":
+        _owner(user)
+        packings = state["logisticsState"].setdefault("packings", [])
+        packing = _find(packings, payload.get("id"))
+        _require(packing is not None, "Фасовка не найдена", 404)
+        packings.remove(packing)
+        return "packing", str(packing["id"])
+
     if action == "supplier.upsert":
         name = str(payload.get("name", "")).strip()
         if user["role"] == "owner":
