@@ -221,7 +221,7 @@ def _authorize_staff_action(user: dict, action: str) -> None:
         required = "finance"
     elif action in {"category.upsert", "station.upsert", "preparation.upsert", "ingredient.upsert", "ingredient.import", "product.upsert", "product.group.upsert", "recipe.upsert", "recipe.group.upsert", "catalog.delete"}:
         required = "menu"
-    elif action in {"stock.writeoff", "supplier.upsert", "packing.upsert", "packing.delete", "supply.create", "order.create", "order.approve", "order.send", "order.receive", "transfer.create", "transfer.approve", "transfer.dispatch", "transfer.receive", "inventory.start", "inventory.save", "inventory.submit", "inventory.cancel", "inventory.return", "inventory.post"}:
+    elif action in {"stock.writeoff", "supplier.upsert", "packing.upsert", "packing.delete", "supply.create", "supply.update", "order.create", "order.approve", "order.send", "order.receive", "transfer.create", "transfer.approve", "transfer.dispatch", "transfer.receive", "inventory.start", "inventory.save", "inventory.submit", "inventory.cancel", "inventory.return", "inventory.post"}:
         required = "inventory"
     elif action.startswith("production.shift.") or action.startswith("custody.") or action in {"preparation.produce", "batch.create", "batch.transfer", "batch.close", "batch.release", "batch.serve", "batch.serve_many"}:
         required = "production"
@@ -2474,7 +2474,7 @@ def workspace_action(
     locked_workspace = _workspace_row(connection, tenant_id, for_update=True)
     acting_user = user
     previous_operation = None
-    replayable_operations = {"stock.writeoff", "supply.create", "batch.create", "preparation.produce", "pos.cash.movement", "pos.order.remove"}
+    replayable_operations = {"stock.writeoff", "supply.create", "supply.update", "batch.create", "preparation.produce", "pos.cash.movement", "pos.order.remove"}
     pos_actions = {
         "work.shift.open", "work.shift.close",
         "pos.receiving.accept", "pos.receiving.reject", "pos.serving.writeoff", "pos.serving.surplus",

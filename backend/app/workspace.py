@@ -907,6 +907,20 @@ def operation_replay(state, user, action, payload):
         "pos.order.remove": (state.get("posState", {}).get("cancelledOrders", []), "pos_cancelled_order"),
     }
     if action not in collections:
+        if action == "supply.update":
+            supplies = state.get("logisticsState", {}).get("supplies", [])
+            request_id = str(payload.get("requestId") or "").strip()
+            previous = next(((entry, operation) for entry in supplies for operation in entry.get("editOperations", []) if operation.get("requestId") == request_id), None)
+            if previous is None:
+                return None
+            entry, operation = previous
+            _require(entry.get("branchId") == operation.get("branchId")
+                     and str(operation.get("requestActorId")) == str(user.get("id"))
+                     and operation.get("requestRegisterId") == user.get("register_id"),
+                     "Операция принадлежит другому сотруднику или заведению", 403)
+            _require(operation.get("requestPayload") == payload,
+                     "Идентификатор операции уже использован с другими данными", 409)
+            return "supplier_receipt", entry["id"]
         return None
     entries, entity_type = collections[action]
     previous = next((entry for entry in entries if entry.get("requestId") == request_id), None)
@@ -954,7 +968,7 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
     if action.startswith("payroll.") or action.startswith("work.shift."):
         from .payroll import apply as apply_payroll
         return apply_payroll(state, user, action, payload)
-    if action in {"batch.create", "preparation.produce", "stock.writeoff", "supply.create", "pos.cash.movement"}:
+    if action in {"batch.create", "preparation.produce", "stock.writeoff", "supply.create", "supply.update", "pos.cash.movement"}:
         previous = operation_replay(state, user, action, payload)
         if previous:
             return previous
@@ -1786,6 +1800,76 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
             entry["is_active"] = is_active
             _sync_menu_categories(state)
         return "catalog-stop", f"{kind}:{entry_id}"
+
+    if action == "supply.update":
+        _owner(user)
+        supply = _find(supplies, payload.get("id"))
+        _require(supply is not None, "Поставка не найдена", 404)
+        branch_id = str(supply.get("branchId") or "")
+        _require_unlocked(state, branch_id)
+        request_id = str(payload.get("requestId") or "").strip()
+        _require(request_id and len(request_id) <= 80, "Не указан корректный идентификатор операции", 422)
+        supplier = _find(state["suppliers"], supply.get("supplierId"))
+        _require(supplier is not None, "Поставщик поставки не найден", 409)
+        invoice = str(payload.get("invoiceNumber", "")).strip()
+        if invoice:
+            _require(not any(entry.get("id") != supply["id"] and entry.get("supplierId") == supply.get("supplierId") and str(entry.get("invoiceNumber", "")).lower() == invoice.lower() for entry in supplies),
+                     "У этого поставщика уже есть поставка с таким номером накладной", 409)
+        rows: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        total = 0.0
+        for raw in payload.get("items", []):
+            item_id = str(raw.get("itemId", ""))
+            quantity = _number(raw.get("quantity"))
+            price = _number(raw.get("price"))
+            entity = _entity(state, item_id)
+            _require(entity is not None and quantity > 0 and price > 0 and item_id not in seen, "Проверьте позиции поставки")
+            seen.add(item_id)
+            packing_id = str(raw.get("packingId") or "base")
+            if packing_id != "base":
+                package = _find(logistics.setdefault("packings", []), packing_id)
+                _require(package is not None and package.get("unit") == entity.get("unit"), "Фасовка изменилась. Обновите страницу и проверьте поставку", 409)
+                package_quantity = _number(package.get("quantity"))
+                _require(package_quantity > 0, "Проверьте количество в фасовке")
+                quantity *= package_quantity
+                price /= package_quantity
+            rows.append({"itemId": item_id, "quantity": quantity, "price": price, "received": quantity, "receivedPrice": price})
+            total += _number(raw.get("quantity")) * _number(raw.get("price"))
+        _require(rows, "Добавьте хотя бы одну позицию")
+        total = _money(total)
+        paid_total = _money(supply.get("paidTotal", 0))
+        _require(total >= paid_total, f"Сумма поставки не может быть меньше уже оплаченной суммы ({paid_total:.2f} сом)")
+        received_at = _receipt_time(payload.get("receivedAt"))
+        old_rows = list(supply.get("items", []))
+        old_by_item = {str(row.get("itemId")): row for row in old_rows}
+        new_by_item = {str(row["itemId"]): row for row in rows}
+        item_ids = set(old_by_item) | set(new_by_item)
+        own_ledger = [entry for entry in logistics.get("stockLedger", []) if entry.get("branchId") == branch_id and entry.get("documentNumber") == supply.get("number") and entry.get("movementType") == "supplier_receipt"]
+        cutoff = min((str(entry.get("createdAt") or "") for entry in own_ledger), default=str(supply.get("createdAt") or ""))
+        later = next((entry for entry in logistics.get("stockLedger", []) if entry.get("branchId") == branch_id and str(entry.get("itemId")) in item_ids and entry not in own_ledger and str(entry.get("createdAt") or "") >= cutoff), None)
+        _require(later is None, "После этой поставки уже были движения по её товарам. Изменение остановлено, чтобы не исказить складские остатки и себестоимость.", 409)
+        for item_id in item_ids:
+            current_quantity = _stock(state, branch_id, item_id)
+            current_cost = _cost(state, branch_id, item_id)
+            old = old_by_item.get(item_id) or {}
+            new = new_by_item.get(item_id) or {}
+            prior_quantity = current_quantity - _number(old.get("quantity"))
+            _require(prior_quantity >= -0.000001, "Остаток меньше количества из этой поставки. Проверьте склад перед изменением", 409)
+            prior_value = current_quantity * current_cost - _number(old.get("quantity")) * _number(old.get("price"))
+            next_quantity = max(0.0, prior_quantity) + _number(new.get("quantity"))
+            next_value = max(0.0, prior_value) + _number(new.get("quantity")) * _number(new.get("price"))
+            _set_stock(state, branch_id, item_id, next_quantity, next_value / next_quantity if next_quantity > 0 else 0)
+            if item_id in new_by_item:
+                supplier.setdefault("prices", {}).setdefault(branch_id, {})[item_id] = _number(new["price"])
+        logistics["stockLedger"] = [entry for entry in logistics.get("stockLedger", []) if entry not in own_ledger]
+        for row in rows:
+            _ledger(state, branch_id=branch_id, item_id=row["itemId"], quantity=row["quantity"], unit_cost=row["price"], movement_type="supplier_receipt", document_number=supply["number"], actor=user["display_name"])
+            logistics["stockLedger"][0]["effectiveAt"] = received_at
+        supply.update(invoiceNumber=invoice, receivedAt=received_at, comment=str(payload.get("comment", "")).strip(), items=rows, total=total, paidTotal=paid_total,
+                      debt=max(0.0, _money(total - paid_total)), paymentStatus="paid" if total <= paid_total else "partial" if paid_total > 0 else "unpaid",
+                      editedAt=_now(), editedBy=user["display_name"])
+        supply.setdefault("editOperations", []).append({"requestId": request_id, "requestPayload": deepcopy(payload), "requestActorId": user.get("id"), "requestRegisterId": user.get("register_id"), "branchId": branch_id})
+        return "supplier_receipt", supply["id"]
 
     if action == "supply.create":
         if user["role"] == "owner":

@@ -212,6 +212,9 @@ let preparationDraftComponents = [];
 let requestDraftItems = [];
 let supplyDraftItems = [];
 let supplyDraftPayments = [];
+let editingSupplyId = null;
+let supplyEditRequestSignature = "";
+let supplyEditRequestId = "";
 let directOrderDraftItems = [];
 let pointTransferDraftItems = [];
 let currentReceivingId = null;
@@ -6350,7 +6353,8 @@ function renderSupplyPayments() {
 }
 
 function updateSupplyPaymentCalculation() {
-  const paid = supplyMoney([...document.querySelectorAll(".supply-payment-amount")].reduce((sum, input) => sum + Math.max(0, supplyMoney(input.value || 0)), 0));
+  const editingSupply = editingSupplyId ? logisticsState.supplies.find((supply) => String(supply.id) === String(editingSupplyId)) : null;
+  const paid = editingSupply ? supplyMoney(editingSupply.paidTotal || 0) : supplyMoney([...document.querySelectorAll(".supply-payment-amount")].reduce((sum, input) => sum + Math.max(0, supplyMoney(input.value || 0)), 0));
   const total = supplyDocumentAmount();
   $("#supplyPaidTotal").textContent = money(paid);
   const debt = Math.max(0, supplyMoney(total - paid));
@@ -6461,29 +6465,64 @@ async function saveSupply() {
   });
   if (new Set(items.map((item) => item.itemId)).size !== items.length) { showToast("Одна позиция добавлена дважды — объедините количество в одной строке"); return; }
   const supplier = supplierById($("#supplySupplier").value);
-  if (!supplier || supplier.status !== "active") { showToast("Выберите активного поставщика"); return; }
+  if (!supplier || (!editingSupplyId && supplier.status !== "active")) { showToast("Выберите активного поставщика"); return; }
   const branchId = $("#supplyWarehouse").value || currentSession.branchId;
   if (!branchId || !ensureBranchStockUnlocked(branchId)) return;
   const invoiceNumber = $("#supplyInvoiceNumber").value.trim();
   const receivedAt = new Date($("#supplyReceivedAt").value);
   if (Number.isNaN(receivedAt.getTime())) { showToast("Укажите дату и время приёмки"); return; }
   const total = supplyMoney(draftItems.reduce((sum, item) => sum + item.quantity * item.price, 0));
-  const payments = supplyDraftPayments.filter((payment) => payment.amount > 0);
+  const payments = editingSupplyId ? [] : supplyDraftPayments.filter((payment) => payment.amount > 0);
   if (payments.some((payment) => !supplyPaymentAccounts().some((account) => String(account.id) === String(payment.accountId)) || !payment.occurredAt)) { showToast("Проверьте счёт и дату каждого платежа"); return; }
-  const paidTotal = supplyMoney(payments.reduce((sum, payment) => sum + payment.amount, 0));
+  const existingSupply = editingSupplyId ? logisticsState.supplies.find((supply) => String(supply.id) === String(editingSupplyId)) : null;
+  if (editingSupplyId && !existingSupply) { showToast("Поставка не найдена. Обновите страницу"); return; }
+  const paidTotal = existingSupply ? supplyMoney(existingSupply.paidTotal || 0) : supplyMoney(payments.reduce((sum, payment) => sum + payment.amount, 0));
   if (paidTotal > total) { showToast("Сумма оплаты не может быть больше суммы поставки"); return; }
   const payloadItems = serverMode ? draftItems.map((item) => ({ ...item, packingId: item.packingId || "base" })) : items;
   const payload = { branchId, supplierId: supplier.id, invoiceNumber, receivedAt: receivedAt.toISOString(), comment: $("#supplyComment").value.trim(), items: payloadItems, payments };
+  if (editingSupplyId) {
+    payload.id = editingSupplyId;
+    const signature = JSON.stringify(payload);
+    if (signature !== supplyEditRequestSignature) {
+      supplyEditRequestSignature = signature;
+      supplyEditRequestId = crypto.randomUUID();
+    }
+    payload.requestId = supplyEditRequestId;
+  }
   if (serverMode) {
     $("#saveSupplyButton").disabled = true;
     let response;
-    try { response = await runServerAction("supply.create", payload); }
+    try { response = await runServerAction(editingSupplyId ? "supply.update" : "supply.create", payload); }
     finally { $("#saveSupplyButton").disabled = false; }
     if (!response) return;
   } else {
     logisticsState.branchStocks[branchId] ||= {};
     logisticsState.branchCosts[branchId] ||= {};
+    if (existingSupply) {
+      const oldByItem = new Map((existingSupply.items || []).map((item) => [String(item.itemId), item]));
+      const newByItem = new Map(items.map((item) => [String(item.itemId), item]));
+      for (const itemId of new Set([...oldByItem.keys(), ...newByItem.keys()])) {
+        const oldItem = oldByItem.get(itemId);
+        const nextItem = newByItem.get(itemId);
+        const quantity = branchStock(branchId, itemId);
+        const cost = branchUnitCost(branchId, itemId);
+        const priorQuantity = quantity - Number(oldItem?.quantity || 0);
+        if (priorQuantity < -0.000001) { showToast("Остаток меньше количества из этой поставки — изменить её нельзя"); return; }
+        const priorValue = quantity * cost - Number(oldItem?.quantity || 0) * Number(oldItem?.price || 0);
+        const nextQuantity = Math.max(0, priorQuantity) + Number(nextItem?.quantity || 0);
+        const nextValue = Math.max(0, priorValue) + Number(nextItem?.quantity || 0) * Number(nextItem?.price || 0);
+        logisticsState.branchStocks[branchId][itemId] = nextQuantity;
+        logisticsState.branchCosts[branchId][itemId] = nextQuantity > 0 ? nextValue / nextQuantity : 0;
+      }
+      Object.assign(existingSupply, { invoiceNumber, receivedAt: receivedAt.toISOString(), comment: payload.comment, items, total, debt: Math.max(0, supplyMoney(total - paidTotal)), paymentStatus: total <= paidTotal ? "paid" : paidTotal > 0 ? "partial" : "unpaid" });
+    }
     items.forEach((item) => {
+      if (existingSupply) {
+        supplier.prices ||= {};
+        supplier.prices[branchId] ||= {};
+        supplier.prices[branchId][item.itemId] = item.price;
+        return;
+      }
       const oldQuantity = branchStock(branchId, item.itemId);
       const oldCost = branchUnitCost(branchId, item.itemId);
       logisticsState.branchStocks[branchId][item.itemId] = oldQuantity + item.quantity;
@@ -6493,8 +6532,10 @@ async function saveSupply() {
       supplier.prices[branchId][item.itemId] = item.price;
     });
     const debt = Math.max(0, supplyMoney(total - paidTotal));
-    const supply = { id: `supply-${Date.now()}`, number: nextDocumentNumber("ПСТ", logisticsState.supplies), documentType: "supply", branchId, supplierId: supplier.id, supplier: supplier.name, invoiceNumber, receivedAt: receivedAt.toISOString(), createdAt: new Date().toISOString(), createdBy: currentSession.name, receivedBy: currentSession.name, comment: payload.comment, items, total, paidTotal, debt, payments, paymentStatus: debt <= .0001 ? "paid" : paidTotal > 0 ? "partial" : "unpaid", status: "received" };
-    logisticsState.supplies.unshift(supply);
+    if (!existingSupply) {
+      const supply = { id: `supply-${Date.now()}`, number: nextDocumentNumber("ПСТ", logisticsState.supplies), documentType: "supply", branchId, supplierId: supplier.id, supplier: supplier.name, invoiceNumber, receivedAt: receivedAt.toISOString(), createdAt: new Date().toISOString(), createdBy: currentSession.name, receivedBy: currentSession.name, comment: payload.comment, items, total, paidTotal, debt, payments, paymentStatus: debt <= .0001 ? "paid" : paidTotal > 0 ? "partial" : "unpaid", status: "received" };
+      logisticsState.supplies.unshift(supply);
+    }
     let category = financeState.categories.find((entry) => entry.id === "finance-expense-purchases");
     if (!category) { category = { id: "finance-expense-purchases", name: "Поставки", kind: "expense", status: "active" }; financeState.categories.push(category); }
     payments.forEach((payment) => financeState.transactions.unshift({ id: `finance-transaction-${Date.now()}-${Math.random()}`, number: nextDocumentNumber("ФО", financeState.transactions), type: "expense", amount: payment.amount, occurredAt: payment.occurredAt, accountId: payment.accountId, categoryId: category.id, branchId, counterparty: supplier.name, comment: `Поставка ${supply.number}`, documentId: supply.id, automatic: true, createdAt: new Date().toISOString(), createdBy: currentSession.name }));
@@ -6503,12 +6544,23 @@ async function saveSupply() {
     saveFinanceState();
     renderAll();
   }
+  const wasEditing = Boolean(editingSupplyId);
   supplyDraftItems = [];
   supplyDraftPayments = [];
+  editingSupplyId = null;
+  supplyEditRequestSignature = "";
+  supplyEditRequestId = "";
+  $("#supplyModalTitle").textContent = "Добавление поставки";
+  $("#saveSupplyButton").textContent = "Сохранить";
+  $("#supplyWarehouse").disabled = currentRole === "branch" || branches.length < 2;
+  $("#supplySupplier").disabled = false;
+  $("#addSupplyPaymentButton").classList.remove("hidden");
+  $(".supply-payment-section").classList.remove("hidden");
+  $(".supply-meta-payment").classList.remove("hidden");
   $("#supplyModal").classList.add("hidden");
   switchView("inventory");
   switchStockTab("supplies");
-  showToast(`Поставка проведена: ${items.length} позиций на ${money(total)}`);
+  showToast(wasEditing ? `Поставка обновлена: ${items.length} позиций на ${money(total)}` : `Поставка проведена: ${items.length} позиций на ${money(total)}`);
 }
 
 function populateWriteoffForm() {
@@ -8064,9 +8116,52 @@ prepareWorkspacePages();
 function openSupplyForm() {
   if (!hasRole("owner", "branch")) return;
   if (!branches.length) { showToast("Сначала добавьте заведение"); return; }
+  editingSupplyId = null;
+  supplyEditRequestSignature = "";
+  supplyEditRequestId = "";
+  $("#supplyModalTitle").textContent = "Добавление поставки";
+  $("#saveSupplyButton").textContent = "Сохранить";
+  $("#supplySupplier").disabled = false;
+  $(".supply-payment-section").classList.remove("hidden");
+  $(".supply-meta-payment").classList.remove("hidden");
+  $("#addSupplyPaymentButton").classList.remove("hidden");
   populateSupplyIngredients();
   const branchId = $("#supplyWarehouse").value;
   if (!ensureBranchStockUnlocked(branchId)) return;
+  $("#supplyModal").classList.remove("hidden");
+  $("#mainNav").scrollTop = 0;
+}
+function openSupplyEdit(id) {
+  if (currentRole !== "owner") { showToast("Редактировать поставки может владелец"); return; }
+  const supply = logisticsState.supplies.find((entry) => String(entry.id) === String(id));
+  if (!supply) { showToast("Поставка не найдена"); return; }
+  if (!ensureBranchStockUnlocked(supply.branchId)) return;
+  supplyDetails.close();
+  supplyEditRequestSignature = "";
+  supplyEditRequestId = "";
+  populateSupplyIngredients();
+  editingSupplyId = supply.id;
+  $("#supplyWarehouse").value = supply.branchId;
+  $("#supplyWarehouse").disabled = true;
+  populateSupplySuppliers(supply.supplierId);
+  const supplierOption = [...$("#supplySupplier").options].find((option) => String(option.value) === String(supply.supplierId));
+  if (!supplierOption) $("#supplySupplier").insertAdjacentHTML("beforeend", `<option value="${escapeHtml(supply.supplierId)}">${escapeHtml(supply.supplier || "Поставщик")} · архивный</option>`);
+  $("#supplySupplier").value = supply.supplierId;
+  $("#supplySupplier").disabled = true;
+  const received = new Date(supply.receivedAt || supply.createdAt);
+  $("#supplyReceivedAt").value = Number.isNaN(received.getTime()) ? "" : new Date(received.getTime() - received.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  $("#supplyInvoiceNumber").value = supply.invoiceNumber || "";
+  $("#supplyComment").value = supply.comment || "";
+  supplyDraftItems = (supply.items || []).map((item) => ({ itemId: String(item.itemId), packingId: "base", quantity: Number(item.quantity || 0), price: Number(item.price || 0) }));
+  if (!supplyDraftItems.length) supplyDraftItems = [{ itemId: "", packingId: "base", quantity: 0, price: 0 }];
+  supplyDraftPayments = [];
+  $("#supplyModalTitle").textContent = `Редактирование ${supply.number}`;
+  $("#saveSupplyButton").textContent = "Сохранить изменения";
+  $("#addSupplyPaymentButton").classList.add("hidden");
+  $(".supply-payment-section").classList.add("hidden");
+  $(".supply-meta-payment").classList.add("hidden");
+  renderSupplyItemsEditor();
+  updateSupplyCalculation();
   $("#supplyModal").classList.remove("hidden");
   $("#mainNav").scrollTop = 0;
 }
@@ -8506,8 +8601,9 @@ function openSupplyDetails(id) {
   const debt = Math.max(0, supplyMoney(supply.debt || 0));
   const canPay = currentRole === 'owner' && debt > 0;
   const paymentForm = canPay && accounts.length ? `<form><label>Счёт<select name="account" required>${accounts.map(a=>`<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join('')}</select></label><label>Сумма<input name="amount" type="number" min="0.01" step="0.01" max="${debt}" value="${debt}" required></label><p role="alert" data-error></p><button class="primary-button" type="submit">Оплатить поставку</button></form>` : canPay ? '<p>Для оплаты добавьте активный счёт в разделе «Финансы → Счета».</p>' : '';
-  supplyDetails.innerHTML = `<header><h2>${escapeHtml(supply.number)} · ${escapeHtml(supply.supplier)}</h2><button type="button" data-close-supply class="icon-button" aria-label="Закрыть">×</button></header><p>${supplyPaymentStatusLabel(supply.paymentStatus)} · Долг: <strong>${money(debt)}</strong></p><div class="supply-detail-items">${(supply.items || []).map(i=>`<div><span>${escapeHtml(logisticsItem(i.itemId)?.name || i.itemId)}</span><span>${Number(i.quantity).toLocaleString('ru-RU')} × ${money(i.price)}</span></div>`).join('')}</div><h3>Платежи</h3>${(supply.payments || []).map(p=>`<article class="supply-payment-history"><div><strong>${money(p.amount)}</strong><span>${escapeHtml(financeState.accounts.find(a=>a.id===p.accountId)?.name || '')}</span><small>${escapeHtml(new Date(p.occurredAt).toLocaleString('ru-RU'))}</small>${p.reversedAt ? `<small class="supply-payment-reversed">Отменён ${escapeHtml(new Date(p.reversedAt).toLocaleString('ru-RU'))} · ${escapeHtml(p.reversedBy)}<br>${escapeHtml(p.reversalReason)}</small>` : ''}</div>${currentRole === 'owner' && p.id && !p.reversedAt ? `<button type="button" class="icon-button" data-reverse-payment="${escapeHtml(p.id)}" title="Отменить оплату" aria-label="Отменить оплату ${money(p.amount)}">${uiIcon('arrow')}</button>` : ''}</article>`).join('') || '<p>Оплат пока нет</p>'}<section data-payment-reversal hidden></section>${paymentForm}`;
+  supplyDetails.innerHTML = `<header><h2>${escapeHtml(supply.number)} · ${escapeHtml(supply.supplier)}</h2><button type="button" data-close-supply class="icon-button" aria-label="Закрыть">×</button></header>${currentRole === 'owner' ? `<button type="button" class="secondary-action" data-edit-supply="${escapeHtml(supply.id)}">Редактировать поставку</button>` : ''}<p>${supplyPaymentStatusLabel(supply.paymentStatus)} · Долг: <strong>${money(debt)}</strong></p><div class="supply-detail-items">${(supply.items || []).map(i=>`<div><span>${escapeHtml(logisticsItem(i.itemId)?.name || i.itemId)}</span><span>${Number(i.quantity).toLocaleString('ru-RU')} × ${money(i.price)}</span></div>`).join('')}</div><h3>Платежи</h3>${(supply.payments || []).map(p=>`<article class="supply-payment-history"><div><strong>${money(p.amount)}</strong><span>${escapeHtml(financeState.accounts.find(a=>a.id===p.accountId)?.name || '')}</span><small>${escapeHtml(new Date(p.occurredAt).toLocaleString('ru-RU'))}</small>${p.reversedAt ? `<small class="supply-payment-reversed">Отменён ${escapeHtml(new Date(p.reversedAt).toLocaleString('ru-RU'))} · ${escapeHtml(p.reversedBy)}<br>${escapeHtml(p.reversalReason)}</small>` : ''}</div>${currentRole === 'owner' && p.id && !p.reversedAt ? `<button type="button" class="icon-button" data-reverse-payment="${escapeHtml(p.id)}" title="Отменить оплату" aria-label="Отменить оплату ${money(p.amount)}">${uiIcon('arrow')}</button>` : ''}</article>`).join('') || '<p>Оплат пока нет</p>'}<section data-payment-reversal hidden></section>${paymentForm}`;
   supplyDetails.querySelector('[data-close-supply]').onclick = ()=>supplyDetails.close();
+  supplyDetails.querySelector('[data-edit-supply]')?.addEventListener('click', () => openSupplyEdit(supply.id));
   supplyDetails.querySelectorAll('[data-reverse-payment]').forEach(button => {
     button.onclick = () => openSupplyPaymentReversal(supply, button.dataset.reversePayment, accounts);
   });
