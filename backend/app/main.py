@@ -221,7 +221,7 @@ def _authorize_staff_action(user: dict, action: str) -> None:
         required = "finance"
     elif action in {"category.upsert", "station.upsert", "preparation.upsert", "ingredient.upsert", "ingredient.import", "product.upsert", "product.group.upsert", "recipe.upsert", "recipe.group.upsert", "catalog.delete"}:
         required = "menu"
-    elif action in {"stock.writeoff", "supplier.upsert", "packing.upsert", "packing.delete", "supply.create", "supply.update", "order.create", "order.approve", "order.send", "order.receive", "transfer.create", "transfer.approve", "transfer.dispatch", "transfer.receive", "inventory.start", "inventory.save", "inventory.submit", "inventory.cancel", "inventory.return", "inventory.post"}:
+    elif action in {"stock.writeoff", "supplier.upsert", "packing.upsert", "packing.delete", "supply.create", "supply.update", "supply.delete", "order.create", "order.approve", "order.send", "order.receive", "transfer.create", "transfer.approve", "transfer.dispatch", "transfer.receive", "inventory.start", "inventory.save", "inventory.submit", "inventory.cancel", "inventory.return", "inventory.post"}:
         required = "inventory"
     elif action.startswith("production.shift.") or action.startswith("custody.") or action in {"preparation.produce", "batch.create", "batch.transfer", "batch.close", "batch.release", "batch.serve", "batch.serve_many"}:
         required = "production"
@@ -2474,7 +2474,7 @@ def workspace_action(
     locked_workspace = _workspace_row(connection, tenant_id, for_update=True)
     acting_user = user
     previous_operation = None
-    replayable_operations = {"stock.writeoff", "supply.create", "supply.update", "batch.create", "preparation.produce", "pos.cash.movement", "pos.order.remove"}
+    replayable_operations = {"stock.writeoff", "supply.create", "supply.update", "supply.delete", "batch.create", "preparation.produce", "pos.cash.movement", "pos.order.remove"}
     pos_actions = {
         "work.shift.open", "work.shift.close",
         "pos.receiving.accept", "pos.receiving.reject", "pos.serving.writeoff", "pos.serving.surplus",
@@ -2574,6 +2574,11 @@ def workspace_action(
                     bind_supply(connection, state, acting_user, command.payload, entity_id)
                 except PhotoStorageError as error:
                     raise HTTPException(status_code=error.status_code, detail=str(error)) from error
+            if command.action == "supply.delete":
+                connection.execute(
+                    "DELETE FROM supply_photo_documents WHERE tenant_id = %s AND supply_id = %s",
+                    (tenant_id, entity_id),
+                )
             if command.action == "branch.upsert":
                 _update_branch_account(connection, tenant_id, command.payload, state)
             version = int(row["version"]) + 1

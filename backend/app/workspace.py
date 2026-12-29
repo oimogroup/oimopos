@@ -903,6 +903,7 @@ def operation_replay(state, user, action, payload):
         "preparation.produce": (state.get("logisticsState", {}).get("preparationProductions", []), "preparation_production"),
         "stock.writeoff": (state.get("logisticsState", {}).get("writeoffs", []), "stock_writeoff"),
         "supply.create": (state.get("logisticsState", {}).get("supplies", []), "supplier_receipt"),
+        "supply.delete": (state.get("logisticsState", {}).get("deletedSupplies", []), "supplier_receipt"),
         "pos.cash.movement": (state.get("posState", {}).get("cashMovements", []), "pos_cash_movement"),
         "pos.order.remove": (state.get("posState", {}).get("cancelledOrders", []), "pos_cancelled_order"),
     }
@@ -926,7 +927,7 @@ def operation_replay(state, user, action, payload):
     previous = next((entry for entry in entries if entry.get("requestId") == request_id), None)
     if previous is None:
         return None
-    branch_id = str(payload.get("branchId") or "") if action in {"supply.create", "preparation.produce", "stock.writeoff"} and user.get("role") == "owner" else _branch_user(user)
+    branch_id = str(payload.get("branchId") or "") if action in {"supply.create", "supply.delete", "preparation.produce", "stock.writeoff"} and user.get("role") == "owner" else _branch_user(user)
     _require(previous.get("branchId") == branch_id
              and str(previous.get("requestActorId")) == str(user.get("id"))
              and previous.get("requestRegisterId") == user.get("register_id"),
@@ -968,7 +969,7 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
     if action.startswith("payroll.") or action.startswith("work.shift."):
         from .payroll import apply as apply_payroll
         return apply_payroll(state, user, action, payload)
-    if action in {"batch.create", "preparation.produce", "stock.writeoff", "supply.create", "supply.update", "pos.cash.movement"}:
+    if action in {"batch.create", "preparation.produce", "stock.writeoff", "supply.create", "supply.update", "supply.delete", "pos.cash.movement"}:
         previous = operation_replay(state, user, action, payload)
         if previous:
             return previous
@@ -1869,6 +1870,80 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
                       debt=max(0.0, _money(total - paid_total)), paymentStatus="paid" if total <= paid_total else "partial" if paid_total > 0 else "unpaid",
                       editedAt=_now(), editedBy=user["display_name"])
         supply.setdefault("editOperations", []).append({"requestId": request_id, "requestPayload": deepcopy(payload), "requestActorId": user.get("id"), "requestRegisterId": user.get("register_id"), "branchId": branch_id})
+        return "supplier_receipt", supply["id"]
+
+    if action == "supply.delete":
+        _owner(user)
+        supply = _find(supplies, payload.get("id"))
+        _require(supply is not None, "Поставка не найдена", 404)
+        branch_id = str(supply.get("branchId") or "")
+        _require(str(payload.get("branchId") or "") == branch_id, "Поставка относится к другому заведению", 403)
+        _require_unlocked(state, branch_id)
+        request_id = str(payload.get("requestId") or "").strip()
+        _require(request_id and len(request_id) <= 80, "Не указан корректный идентификатор операции", 422)
+
+        active_payments = [payment for payment in supply.get("payments", []) if not payment.get("reversedAt")]
+        _require(not active_payments and _money(supply.get("paidTotal", 0)) <= 0,
+                 "Перед удалением отмените оплаты поставки", 409)
+
+        item_quantities: dict[str, float] = {}
+        item_values: dict[str, float] = {}
+        for row in supply.get("items", []):
+            item_id = str(row.get("itemId") or "")
+            quantity = _number(row.get("quantity"))
+            item_quantities[item_id] = item_quantities.get(item_id, 0.0) + quantity
+            item_values[item_id] = item_values.get(item_id, 0.0) + quantity * _number(row.get("price"))
+
+        own_ledger = [entry for entry in logistics.get("stockLedger", [])
+                      if entry.get("branchId") == branch_id
+                      and entry.get("documentNumber") == supply.get("number")
+                      and entry.get("movementType") == "supplier_receipt"]
+        cutoff = min((str(entry.get("createdAt") or "") for entry in own_ledger),
+                     default=str(supply.get("createdAt") or ""))
+        later = next((entry for entry in logistics.get("stockLedger", [])
+                      if entry.get("branchId") == branch_id
+                      and str(entry.get("itemId")) in item_quantities
+                      and entry not in own_ledger
+                      and str(entry.get("createdAt") or "") >= cutoff), None)
+        _require(later is None,
+                 "После этой поставки уже были движения по её товарам. Сначала разберите эти движения, чтобы не исказить складские остатки и себестоимость.", 409)
+
+        for item_id, received_quantity in item_quantities.items():
+            current_quantity = _stock(state, branch_id, item_id)
+            current_cost = _cost(state, branch_id, item_id)
+            prior_quantity = current_quantity - received_quantity
+            _require(prior_quantity >= -0.000001,
+                     "Остаток меньше количества из этой поставки. Проверьте склад перед удалением", 409)
+            prior_value = current_quantity * current_cost - item_values[item_id]
+            _require(prior_value >= -0.000001,
+                     "Стоимость остатка изменилась после этой поставки. Проверьте склад перед удалением", 409)
+            prior_quantity = max(0.0, prior_quantity)
+            prior_value = max(0.0, prior_value)
+            _set_stock(state, branch_id, item_id, prior_quantity,
+                       prior_value / prior_quantity if prior_quantity > 0 else 0)
+
+        logistics["stockLedger"] = [entry for entry in logistics.get("stockLedger", []) if entry not in own_ledger]
+        supplies.remove(supply)
+        # Received direct orders are projected into `supplies` for the shared
+        # supply screen. Remove the source record too, or _ensure_supplies()
+        # would recreate the deleted supply on the next workspace action.
+        logistics["directOrders"] = [entry for entry in logistics.get("directOrders", [])
+                                     if str(entry.get("id")) != str(supply["id"])]
+        tombstone = {
+            "id": supply["id"], "number": supply.get("number"), "branchId": branch_id,
+            "deletedAt": _now(), "deletedBy": user.get("display_name", ""),
+        }
+        _record_operation_request(tombstone, user, payload)
+        logistics.setdefault("deletedSupplies", []).append(tombstone)
+
+        finance = state.get("financeState", {})
+        if isinstance(finance, dict):
+            finance["transactions"] = [transaction for transaction in finance.get("transactions", [])
+                                       if str(transaction.get("documentId")) != str(supply["id"])]
+        pos = state.get("posState", {})
+        if isinstance(pos, dict):
+            pos["cashMovements"] = [movement for movement in pos.get("cashMovements", [])
+                                    if str(movement.get("documentId")) != str(supply["id"])]
         return "supplier_receipt", supply["id"]
 
     if action == "supply.create":

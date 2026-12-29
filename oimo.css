@@ -777,8 +777,26 @@ button:disabled {cursor:default;}
 #supplyDetailsDialog {width:min(720px,calc(100vw - 32px));max-height:90dvh;overflow:auto;border:1px solid var(--op-border);border-radius:18px;padding:24px;color:var(--ink);}
 #supplyDetailsDialog::backdrop {background:#29222b66;}
 #supplyDetailsDialog header {display:flex;align-items:center;justify-content:space-between;gap:16px;}
-#supplyDetailsDialog h2 {font-size:20px;}
-#supplyDetailsDialog .supply-detail-items>div {display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid var(--op-border);}
+#supplyDetailsDialog h2 {margin:0;font-size:20px;}
+#supplyDetailsDialog .supply-details-eyebrow {margin:0 0 5px;color:var(--muted);font-size:12px;}
+#supplyDetailsDialog .supply-details-meta {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:20px 0;padding:14px;border:1px solid var(--op-border);border-radius:12px;background:var(--op-soft,#faf9fb);}
+#supplyDetailsDialog .supply-details-meta span,#supplyDetailsDialog .supply-details-meta strong {display:block;}
+#supplyDetailsDialog .supply-details-meta span,#supplyDetailsDialog .supply-details-totals span {color:var(--muted);font-size:12px;}
+#supplyDetailsDialog .supply-details-meta strong {margin-top:5px;font-size:13px;overflow-wrap:anywhere;}
+#supplyDetailsDialog .supply-details-edit {margin-bottom:20px;}
+#supplyDetailsDialog .supply-details-items,#supplyDetailsDialog .supply-details-payments {margin-top:20px;}
+#supplyDetailsDialog .supply-details-items>header,#supplyDetailsDialog .supply-details-payments>header {padding-bottom:10px;border-bottom:1px solid var(--op-border);}
+#supplyDetailsDialog .supply-details-items h3,#supplyDetailsDialog .supply-details-payments h3 {margin:0;font-size:15px;}
+#supplyDetailsDialog .supply-details-items>header span {color:var(--muted);font-size:12px;}
+#supplyDetailsDialog .supply-detail-items>div {display:flex;align-items:center;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid var(--op-border);}
+#supplyDetailsDialog .supply-detail-items>div>span:first-child {display:grid;gap:3px;min-width:0;}
+#supplyDetailsDialog .supply-detail-items>div>span:first-child strong {overflow-wrap:anywhere;font-size:13px;}
+#supplyDetailsDialog .supply-detail-items>div>span:first-child small {color:var(--muted);font-size:12px;}
+#supplyDetailsDialog .supply-details-items>footer {display:flex;justify-content:space-between;padding:13px 0;font-size:14px;}
+#supplyDetailsDialog .supply-details-totals {display:flex;gap:28px;padding:13px 0;}
+#supplyDetailsDialog .supply-details-totals>div {display:grid;gap:4px;}
+#supplyDetailsDialog .supply-details-payments>header>strong {padding:5px 9px;border-radius:7px;background:var(--op-soft,#f7f4f7);font-size:12px;}
+#supplyDetailsDialog .supply-details-empty {margin:14px 0;color:var(--muted);font-size:13px;}
 #supplyDetailsDialog form {display:grid;gap:14px;}
 #supplyDetailsDialog label {display:grid;gap:8px;}
 #supplyDetailsDialog :is(input,select) {min-height:44px;padding:10px;border-radius:8px;}
@@ -792,6 +810,7 @@ button:disabled {cursor:default;}
 #supplyDetailsDialog .supply-reversal-actions {display:flex;flex-wrap:wrap;gap:8px;}
 #supplyDetailsDialog .supply-reversal-actions button {flex:1;}
 #supplyDetailsDialog [hidden] {display:none!important;}
+@media(max-width:600px){#supplyDetailsDialog{padding:18px;border-radius:14px}#supplyDetailsDialog .supply-details-meta{grid-template-columns:1fr;gap:10px}#supplyDetailsDialog .supply-details-meta>div{display:flex;justify-content:space-between;gap:12px}#supplyDetailsDialog .supply-details-meta strong{margin:0;text-align:right}#supplyDetailsDialog .supply-details-totals{justify-content:space-between}}
 
 .supply-detail-link {border:0;background:transparent;font:inherit;cursor:pointer;padding:4px 0;text-align:left;}
 .supply-detail-link:hover {text-decoration:underline;}

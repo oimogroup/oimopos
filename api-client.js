@@ -73,7 +73,7 @@
     throw new ApiError("Не удалось связаться с Oimo. Проверьте подключение к интернету и повторите попытку.", 0, lastError?.message);
   }
 
-  const replayProtectedActions = new Set(["stock.writeoff", "preparation.produce","pnl.expense.create", "pnl.expense.void", "pnl.pay", "pnl.reverse", "payroll.policy", "payroll.time", "payroll.adjust", "payroll.approve", "payroll.pay", "payroll.advance", "payroll.reverse", "work.shift.open", "work.shift.close", "supply.create", "batch.create", "pos.cash.movement", "supply.pay", "supply.payment.reverse"]);
+  const replayProtectedActions = new Set(["stock.writeoff", "preparation.produce","pnl.expense.create", "pnl.expense.void", "pnl.pay", "pnl.reverse", "payroll.policy", "payroll.time", "payroll.adjust", "payroll.approve", "payroll.pay", "payroll.advance", "payroll.reverse", "work.shift.open", "work.shift.close", "supply.create", "supply.delete", "batch.create", "pos.cash.movement", "supply.pay", "supply.payment.reverse"]);
   const pendingActions = new Map();
   const pendingIds = new Map();
   let operationActorId = null;

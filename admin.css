@@ -326,6 +326,17 @@ td small { margin-top: 3px; color: var(--muted); font-size: 11px; }
 .stock-value { font-weight: 600; }
 .stock-value.low { color: var(--red); }
 .documents-panel { min-height: 330px; overflow: hidden; }
+.supply-row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; white-space: nowrap; }
+.supply-row-actions .poster-action { min-height: 32px; padding: 4px 6px; border: 0; color: #456b8c; background: transparent; font: inherit; font-size: 12px; cursor: pointer; }
+.supply-row-actions .poster-action:hover { text-decoration: underline; }
+.supply-row-actions .catalog-more { width: 32px; min-width: 32px; height: 32px; padding: 0; border: 0; color: #456b8c; background: transparent; font: inherit; cursor: pointer; letter-spacing: 1px; }
+.supply-row-actions .catalog-more:hover { background: #edf1f4; }
+#stock-pane-documents:has(.supply-row-actions) .data-table th:last-child { min-width: 190px; text-align: right; }
+#stock-pane-documents:has(.supply-row-actions) .data-table td:last-child { padding-right: 12px; }
+@media (max-width: 700px) {
+  .supply-row-actions .poster-action { min-height: 44px; }
+  .supply-row-actions .catalog-more { width: 44px; min-width: 44px; height: 44px; }
+}
 .suppliers-panel { min-height: 380px; overflow: hidden; }
 .supplier-count { margin-left: auto; color: var(--muted); font-size: 12px; }.supplier-count b { color: var(--ink); }
 .supplier-location-tags { max-width: 190px; display: flex; flex-wrap: wrap; gap: 4px; }

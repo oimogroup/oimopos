@@ -3884,14 +3884,16 @@ function renderDocuments(tab = document.querySelector("[data-stock-tab].active")
     $("#createFirstRequestButton").classList.add("hidden");
     $("#documentsEmpty strong").textContent = "Поставок пока нет";
     $("#documentsEmpty p").textContent = "Добавьте приходную накладную — продукты сразу поступят на склад заведения.";
-    $("#documentsTableHead").innerHTML = "<tr><th>Поставка</th><th>Дата приёмки</th><th>Поставщик</th><th>Склад</th><th>Состав</th><th>Сумма</th><th>Оплата</th><th>Долг</th></tr>";
+    $("#documentsTableHead").innerHTML = "<tr><th>Поставка</th><th>Дата приёмки</th><th>Поставщик</th><th>Склад</th><th>Состав</th><th>Сумма</th><th>Оплата</th><th>Долг</th><th>Действия</th></tr>";
     $("#documentsTableBody").innerHTML = supplies.map((supply) => {
       const branch = branchById(supply.branchId);
       const itemNames = (supply.items || []).slice(0, 2).map((item) => logisticsItem(item.itemId)?.name).filter(Boolean).join(", ");
       const paymentStatus = supply.paymentStatus || (Number(supply.debt || 0) > 0 ? Number(supply.paidTotal || 0) > 0 ? "partial" : "unpaid" : "paid");
       const statusClass = paymentStatus === "paid" ? "good" : paymentStatus === "partial" ? "warn" : "bad";
       const date = new Date(supply.receivedAt || supply.createdAt);
-      return `<tr><td><button type="button" class="document-number" data-view-supply="${escapeHtml(supply.id)}">${escapeHtml(supply.number)}</button><small>${supply.invoiceNumber ? `Накладная ${escapeHtml(supply.invoiceNumber)}` : "Без номера накладной"}</small></td><td>${date.toLocaleDateString("ru-RU")}<small>${date.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}</small></td><td><strong>${escapeHtml(supply.supplier)}</strong><small>${escapeHtml(supply.receivedBy || supply.createdBy || "—")}</small></td><td>${escapeHtml(branch?.name || "Заведение")}</td><td>${escapeHtml(itemNames || "—")}${(supply.items || []).length > 2 ? `<small>и ещё ${supply.items.length - 2}</small>` : ""}</td><td><strong>${money(supply.total || 0)}</strong></td><td><button type="button" class="status-badge ${statusClass} supply-detail-link" data-view-supply="${escapeHtml(supply.id)}" aria-label="Открыть оплату поставки ${escapeHtml(supply.number)}">${supplyPaymentStatusLabel(paymentStatus)}</button><small>${money(supply.paidTotal || 0)}</small></td><td><button type="button" class="supply-detail-link ${Number(supply.debt || 0) > 0 ? "deficit-value" : "available-value"}" data-view-supply="${escapeHtml(supply.id)}" aria-label="Долг по поставке ${escapeHtml(supply.number)}">${money(supply.debt || 0)}</button></td></tr>`;
+      const menuId = `supply-actions-${encodeURIComponent(String(supply.id))}`;
+      const rowActions = `<div class="catalog-row-actions supply-row-actions"><button type="button" class="poster-action" data-view-supply="${escapeHtml(supply.id)}">Детали</button>${currentRole === "owner" ? `<button type="button" class="poster-action" data-edit-supply="${escapeHtml(supply.id)}">Ред.</button><button class="catalog-more" data-catalog-more popovertarget="${escapeHtml(menuId)}" type="button" aria-label="Действия: ${escapeHtml(supply.number)}">•••</button><div class="catalog-row-menu" id="${escapeHtml(menuId)}" popover><button type="button" class="catalog-delete-link" data-catalog-delete-kind="supply" data-catalog-delete-id="${escapeHtml(supply.id)}" data-catalog-delete-name="${escapeHtml(supply.number)}">${uiIcon("trash")}Удалить поставку</button></div>` : ""}</div>`;
+      return `<tr><td><button type="button" class="document-number" data-view-supply="${escapeHtml(supply.id)}">${escapeHtml(supply.number)}</button><small>${supply.invoiceNumber ? `Накладная ${escapeHtml(supply.invoiceNumber)}` : "Без номера накладной"}</small></td><td>${date.toLocaleDateString("ru-RU")}<small>${date.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}</small></td><td><strong>${escapeHtml(supply.supplier)}</strong><small>${escapeHtml(supply.receivedBy || supply.createdBy || "—")}</small></td><td>${escapeHtml(branch?.name || "Заведение")}</td><td>${escapeHtml(itemNames || "—")}${(supply.items || []).length > 2 ? `<small>и ещё ${supply.items.length - 2}</small>` : ""}</td><td><strong>${money(supply.total || 0)}</strong></td><td><button type="button" class="status-badge ${statusClass} supply-detail-link" data-view-supply="${escapeHtml(supply.id)}" aria-label="Открыть оплату поставки ${escapeHtml(supply.number)}">${supplyPaymentStatusLabel(paymentStatus)}</button><small>${money(supply.paidTotal || 0)}</small></td><td><button type="button" class="supply-detail-link ${Number(supply.debt || 0) > 0 ? "deficit-value" : "available-value"}" data-view-supply="${escapeHtml(supply.id)}" aria-label="Долг по поставке ${escapeHtml(supply.number)}">${money(supply.debt || 0)}</button></td><td>${rowActions}</td></tr>`;
     }).join("");
     updateDocumentFilterResult(tab, allSupplies, supplies);
     return;
@@ -6007,6 +6009,7 @@ async function saveProductFormContent(createAnother = false) {
 
 const catalogDeleteConfig = {
   supplier: {label:"Поставщик", deleted:"Поставщик удалён", modal:"supplierModal", page:"suppliers"},
+  supply: {label:"Поставка", deleted:"Поставка удалена", modal:"supplyModal", page:"supplies"},
   recipe: { label: "Технологическая карта", deleted: "Техкарта удалена", modal: "recipeModal", page: "recipes" },
   preparation: { label: "Полуфабрикат", deleted: "Полуфабрикат удалён", modal: "preparationModal", page: "preparations" },
   ingredient: { label: "Ингредиент", deleted: "Ингредиент удалён", modal: "ingredientModal", page: "ingredients" },
@@ -6028,6 +6031,30 @@ function logisticsUsesCatalogItem(itemId) {
 
 function catalogDeleteConstraint(kind, id) {
   const key = String(id);
+  if (kind === "supply") {
+    if (currentRole !== "owner") return "Удалять поставки может только владелец компании.";
+    const supply = logisticsState.supplies.find(row => String(row.id) === key);
+    if (!supply) return "Поставка не найдена. Обновите страницу.";
+    if (inventoryLockForBranch(supply.branchId)) return "На точке идёт инвентаризация — удаление поставки временно заблокировано.";
+    const activePayments = (supply.payments || []).filter(payment => !payment.reversedAt);
+    if (activePayments.length || Number(supply.paidTotal || 0) > 0.000001) return "Перед удалением отмените все оплаты поставки.";
+
+    const quantities = new Map(), values = new Map();
+    (supply.items || []).forEach(item => {
+      const itemId = String(item.itemId);
+      quantities.set(itemId, (quantities.get(itemId) || 0) + Number(item.quantity || 0));
+      values.set(itemId, (values.get(itemId) || 0) + Number(item.quantity || 0) * Number(item.price || 0));
+    });
+    const ownLedger = (logisticsState.stockLedger || []).filter(entry => entry.branchId === supply.branchId && entry.documentNumber === supply.number && entry.movementType === "supplier_receipt");
+    const cutoff = ownLedger.map(entry => String(entry.createdAt || "")).sort()[0] || String(supply.createdAt || "");
+    const laterMovement = (logisticsState.stockLedger || []).find(entry => entry.branchId === supply.branchId && quantities.has(String(entry.itemId)) && !ownLedger.includes(entry) && String(entry.createdAt || "") >= cutoff);
+    if (laterMovement) return "После этой поставки уже были движения по её товарам. Сначала разберите движения, чтобы сохранить остатки и себестоимость.";
+    for (const [itemId, quantity] of quantities) {
+      const priorQuantity = branchStock(supply.branchId, itemId) - quantity;
+      const priorValue = branchStock(supply.branchId, itemId) * branchUnitCost(supply.branchId, itemId) - values.get(itemId);
+      if (priorQuantity < -0.000001 || priorValue < -0.000001) return "Остаток или себестоимость уже изменились. Проверьте склад перед удалением.";
+    }
+  }
   if(kind==='supplier'){
     const documents=[...(logisticsState.supplies||[]),...(logisticsState.directOrders||[])].filter(row=>String(row.supplierId)===key);
     const debt=documents.reduce((sum,row)=>sum+Number(row.debt||0),0);
@@ -6082,7 +6109,8 @@ function requestCatalogDelete(kind, id, name) {
   const config = catalogDeleteConfig[kind];
   if (!config || id == null) return;
   const reason = catalogDeleteConstraint(kind, id);
-  pendingCatalogDelete = { kind, id, name, ...config };
+  const supply = kind === "supply" ? logisticsState.supplies.find(row => String(row.id) === String(id)) : null;
+  pendingCatalogDelete = { kind, id, name, ...config, ...(supply ? { branchId: supply.branchId, requestId: crypto.randomUUID() } : {}) };
   $("#catalogDeleteTitle").textContent = kind === "ingredient" ? "Удаление ингредиента" : reason ? "Удаление недоступно" : `Удалить «${name}»?`;
   $("#catalogDeleteKind").textContent = config.label;
   $("#catalogDeleteName").textContent = name;
@@ -6117,6 +6145,10 @@ function requestCatalogDelete(kind, id, name) {
     $('#catalogDeleteDescription').textContent='Поставщик исчезнет из справочника и выбора для новых поставок. История поставок и оплат сохранится.';
     $('#catalogDeleteStatus p').textContent='Задолженности и открытых заказов нет. Поставщика можно удалить.';
   }
+  if(kind==='supply'&&!reason){
+    $('#catalogDeleteDescription').textContent=`Поставка ${name} исчезнет из журнала. Остатки и себестоимость пересчитаются, связанные записи оплаты будут удалены.`;
+    $('#catalogDeleteStatus p').textContent='Складских движений после этой поставки нет, а все оплаты отменены. Поставку можно удалить.';
+  }
   $("#catalogDeleteModal").classList.remove("hidden");
 }
 
@@ -6133,6 +6165,33 @@ function deleteCatalogLocally({ kind, id }) {
   };
   if (kind === "recipe") { recipes.filter(item => String(item.parentId) === String(id)).forEach(item => deleteCatalogLocally({kind:"recipe", id:item.id})); removeById(recipes); saveRecipes(); }
   else if (kind === "supplier") { removeById(suppliers); saveSuppliers(); }
+  else if (kind === "supply") {
+    const supply = logisticsState.supplies.find(entry => String(entry.id) === String(id));
+    if (supply) {
+      logisticsState.branchStocks[supply.branchId] ||= {};
+      logisticsState.branchCosts[supply.branchId] ||= {};
+      const quantities = new Map(), values = new Map();
+      (supply.items || []).forEach(item => {
+        const itemId = String(item.itemId), quantity = Number(item.quantity || 0);
+        quantities.set(itemId, (quantities.get(itemId) || 0) + quantity);
+        values.set(itemId, (values.get(itemId) || 0) + quantity * Number(item.price || 0));
+      });
+      for (const [itemId, quantity] of quantities) {
+        const currentQuantity = branchStock(supply.branchId, itemId);
+        const currentValue = currentQuantity * branchUnitCost(supply.branchId, itemId);
+        const priorQuantity = Math.max(0, currentQuantity - quantity);
+        const priorValue = Math.max(0, currentValue - values.get(itemId));
+        logisticsState.branchStocks[supply.branchId][itemId] = priorQuantity;
+        logisticsState.branchCosts[supply.branchId][itemId] = priorQuantity > 0 ? priorValue / priorQuantity : 0;
+      }
+      logisticsState.supplies = logisticsState.supplies.filter(entry => String(entry.id) !== String(id));
+      logisticsState.directOrders = (logisticsState.directOrders || []).filter(entry => String(entry.id) !== String(id));
+      logisticsState.stockLedger = (logisticsState.stockLedger || []).filter(entry => !(entry.branchId === supply.branchId && entry.documentNumber === supply.number && entry.movementType === "supplier_receipt"));
+      financeState.transactions = financeState.transactions.filter(transaction => String(transaction.documentId) !== String(id));
+      saveLogisticsState();
+      saveFinanceState();
+    }
+  }
   else if (kind === "preparation") { removeById(preparations); savePreparations(); }
   else if (kind === "ingredient") {
     [...recipes, ...preparations].forEach(item => { item.components = (item.components || []).filter(component => String(component.ingredientId) !== String(id)); });
@@ -6170,14 +6229,19 @@ async function confirmCatalogDelete() {
     const button=$('#confirmCatalogDeleteButton');
     button.disabled=true;
     let response;
-    try {response=await runServerAction("catalog.delete", { kind: deletion.kind, id: deletion.id });}
+    const action = deletion.kind === "supply" ? "supply.delete" : "catalog.delete";
+    const payload = deletion.kind === "supply"
+      ? { id: deletion.id, branchId: deletion.branchId, requestId: deletion.requestId }
+      : { kind: deletion.kind, id: deletion.id };
+    try {response=await runServerAction(action, payload);}
     finally {button.disabled=false;}
     if (!response) return;
   } else deleteCatalogLocally(deletion);
   $("#catalogDeleteModal").classList.add("hidden");
   $(`#${deletion.modal}`).classList.add("hidden");
   pendingCatalogDelete = null;
-  if(deletion.kind==="supplier")switchStockTab("suppliers");
+  if(deletion.kind==="supply") { supplyDetails.close(); switchView("inventory"); switchStockTab("supplies"); }
+  else if(deletion.kind==="supplier")switchStockTab("suppliers");
   else switchMenuPage(deletion.page);
   showToast(`${deletion.deleted}: «${deletion.name}»`);
 }
@@ -8601,9 +8665,11 @@ function openSupplyDetails(id) {
   const debt = Math.max(0, supplyMoney(supply.debt || 0));
   const canPay = currentRole === 'owner' && debt > 0;
   const paymentForm = canPay && accounts.length ? `<form><label>Счёт<select name="account" required>${accounts.map(a=>`<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join('')}</select></label><label>Сумма<input name="amount" type="number" min="0.01" step="0.01" max="${debt}" value="${debt}" required></label><p role="alert" data-error></p><button class="primary-button" type="submit">Оплатить поставку</button></form>` : canPay ? '<p>Для оплаты добавьте активный счёт в разделе «Финансы → Счета».</p>' : '';
-  supplyDetails.innerHTML = `<header><h2>${escapeHtml(supply.number)} · ${escapeHtml(supply.supplier)}</h2><button type="button" data-close-supply class="icon-button" aria-label="Закрыть">×</button></header>${currentRole === 'owner' ? `<button type="button" class="secondary-action" data-edit-supply="${escapeHtml(supply.id)}">Редактировать поставку</button>` : ''}<p>${supplyPaymentStatusLabel(supply.paymentStatus)} · Долг: <strong>${money(debt)}</strong></p><div class="supply-detail-items">${(supply.items || []).map(i=>`<div><span>${escapeHtml(logisticsItem(i.itemId)?.name || i.itemId)}</span><span>${Number(i.quantity).toLocaleString('ru-RU')} × ${money(i.price)}</span></div>`).join('')}</div><h3>Платежи</h3>${(supply.payments || []).map(p=>`<article class="supply-payment-history"><div><strong>${money(p.amount)}</strong><span>${escapeHtml(financeState.accounts.find(a=>a.id===p.accountId)?.name || '')}</span><small>${escapeHtml(new Date(p.occurredAt).toLocaleString('ru-RU'))}</small>${p.reversedAt ? `<small class="supply-payment-reversed">Отменён ${escapeHtml(new Date(p.reversedAt).toLocaleString('ru-RU'))} · ${escapeHtml(p.reversedBy)}<br>${escapeHtml(p.reversalReason)}</small>` : ''}</div>${currentRole === 'owner' && p.id && !p.reversedAt ? `<button type="button" class="icon-button" data-reverse-payment="${escapeHtml(p.id)}" title="Отменить оплату" aria-label="Отменить оплату ${money(p.amount)}">${uiIcon('arrow')}</button>` : ''}</article>`).join('') || '<p>Оплат пока нет</p>'}<section data-payment-reversal hidden></section>${paymentForm}`;
+  const received = new Date(supply.receivedAt || supply.createdAt);
+  const receivedLabel = Number.isNaN(received.getTime()) ? '—' : received.toLocaleString('ru-RU');
+  const branch = branchById(supply.branchId);
+  supplyDetails.innerHTML = `<header><div><p class="supply-details-eyebrow">Поставка · ${escapeHtml(branch?.name || 'Заведение')}</p><h2>${escapeHtml(supply.number)} · ${escapeHtml(supply.supplier)}</h2></div><button type="button" data-close-supply class="icon-button" aria-label="Закрыть">×</button></header><div class="supply-details-meta"><div><span>Дата приёмки</span><strong>${escapeHtml(receivedLabel)}</strong></div><div><span>Накладная</span><strong>${escapeHtml(supply.invoiceNumber || 'Без номера')}</strong></div><div><span>Принял</span><strong>${escapeHtml(supply.receivedBy || supply.createdBy || '—')}</strong></div></div>${currentRole === 'owner' ? `<button type="button" class="secondary-action supply-details-edit" data-edit-supply="${escapeHtml(supply.id)}">Редактировать поставку</button>` : ''}<section class="supply-details-items"><header><h3>Состав</h3><span>${(supply.items || []).length} ${pluralRu((supply.items || []).length, 'позиция', 'позиции', 'позиций')}</span></header><div class="supply-detail-items">${(supply.items || []).map(i=>`<div><span><strong>${escapeHtml(logisticsItem(i.itemId)?.name || i.itemId)}</strong><small>${Number(i.quantity).toLocaleString('ru-RU')} × ${money(i.price)}</small></span><strong>${money(Number(i.quantity || 0) * Number(i.price || 0))}</strong></div>`).join('') || '<p>Позиции не указаны</p>'}</div><footer><span>Итого</span><strong>${money(supply.total || 0)}</strong></footer></section><section class="supply-details-payments"><header><h3>Оплата</h3><strong>${supplyPaymentStatusLabel(supply.paymentStatus)}</strong></header><div class="supply-details-totals"><div><span>Оплачено</span><strong>${money(supply.paidTotal || 0)}</strong></div><div><span>Долг</span><strong>${money(debt)}</strong></div></div>${(supply.payments || []).map(p=>`<article class="supply-payment-history"><div><strong>${money(p.amount)}</strong><span>${escapeHtml(financeState.accounts.find(a=>a.id===p.accountId)?.name || '')}</span><small>${escapeHtml(new Date(p.occurredAt).toLocaleString('ru-RU'))}</small>${p.reversedAt ? `<small class="supply-payment-reversed">Отменён ${escapeHtml(new Date(p.reversedAt).toLocaleString('ru-RU'))} · ${escapeHtml(p.reversedBy)}<br>${escapeHtml(p.reversalReason)}</small>` : ''}</div>${currentRole === 'owner' && p.id && !p.reversedAt ? `<button type="button" class="icon-button" data-reverse-payment="${escapeHtml(p.id)}" title="Отменить оплату" aria-label="Отменить оплату ${money(p.amount)}">${uiIcon('arrow')}</button>` : ''}</article>`).join('') || '<p class="supply-details-empty">Оплат пока нет</p>'}<section data-payment-reversal hidden></section>${paymentForm}</section>`;
   supplyDetails.querySelector('[data-close-supply]').onclick = ()=>supplyDetails.close();
-  supplyDetails.querySelector('[data-edit-supply]')?.addEventListener('click', () => openSupplyEdit(supply.id));
   supplyDetails.querySelectorAll('[data-reverse-payment]').forEach(button => {
     button.onclick = () => openSupplyPaymentReversal(supply, button.dataset.reversePayment, accounts);
   });
@@ -8657,6 +8723,7 @@ function openSupplyPaymentReversal(supply, paymentId, accounts) {
   form.elements.reason.focus({preventScroll:true});
 }
 document.addEventListener('click', event=>{ const button=event.target.closest('[data-view-supply]'); if(button)openSupplyDetails(button.dataset.viewSupply); });
+document.addEventListener('click', event=>{ const button=event.target.closest('[data-edit-supply]'); if(button)openSupplyEdit(button.dataset.editSupply); });
 
 function prepareInventorySelection() {
   $('#inventorySelectionSearch').value = '';
