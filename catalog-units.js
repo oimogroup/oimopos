@@ -1,7 +1,7 @@
 (function (global) {
   'use strict';
-  const factor = unit => ['кг', 'л'].includes(unit) ? 1000 : 1;
-  const label = unit => ({'кг':'г','л':'мл'})[unit] || unit;
+  const factor = unit => ['г', 'мл'].includes(unit) ? 0.001 : 1;
+  const label = unit => ({'г':'кг','мл':'л'})[unit] || unit;
   function pieceWeight(item) { return Number(item?.pieceWeightGrams || 0); }
   function netWeight(component, item) {
     if (component.netWeightGrams != null) return Number(component.netWeightGrams);

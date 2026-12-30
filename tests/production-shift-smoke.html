@@ -124,7 +124,7 @@
         check('table-uses-one-shared-column-header', panel.querySelectorAll('.production-count-columns').length === 1 && q('.production-count-columns').textContent.includes('По учёту') && q('.production-count-columns').textContent.includes('Факт'));
         check('form-has-independent-scroll-and-footer', scroll.parentElement === form && footer.parentElement === form && !scroll.contains(footer));
         check('summary-is-populated', Boolean(q('#productionShiftSummary').textContent.trim()));
-        check('mixed-units-and-long-names-rendered', ['кг', 'л', 'шт', 'г'].every(unit => q('#productionIngredientStocks').textContent.includes(unit)) && ingredient('i-084').textContent.includes(ingredients[83].name));
+        check('mixed-units-and-long-names-rendered', ['кг', 'л', 'шт', '0,12'].every(unit => q('#productionIngredientStocks').textContent.includes(unit)) && !ingredient('i-084').textContent.includes(' г') && ingredient('i-084').textContent.includes(ingredients[83].name));
         check('rounded-display-is-valid', ingredient('i-001').querySelector('[data-actual]').value === '117.901' && ingredient('i-001').querySelector('[data-actual]').checkValidity());
         check('reasons-start-hidden-and-optional', rows().every(row => {
           const reason = row.querySelector('[data-reason]');

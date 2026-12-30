@@ -181,6 +181,11 @@ def _cost(state: dict[str, Any], branch_id: str, item_id: Any) -> float:
     return _number(state["logisticsState"]["branchCosts"].get(branch_id, {}).get(str(item_id), entity.get("averageCost", 0)))
 
 
+def _stored_quantity(state: dict[str, Any], item_id: Any, quantity: float) -> float:
+    entity = _entity(state, item_id) or {}
+    return quantity * 1000 if entity.get("unit") in {"г", "мл"} else quantity
+
+
 def _persist_modifier_sets(state: dict[str, Any], raw_sets: Any) -> None:
     if raw_sets is None:
         return
@@ -551,6 +556,8 @@ def recipe_requirements(recipe, quantity=1, state=None, strict=False):
     for component in components:
         item_id = str(component["ingredientId"])
         amount = _number(component.get("gross", component.get("net"))) / 1000 * quantity
+        if state is not None:
+            amount = _stored_quantity(state, item_id, amount)
         requirements[item_id] = requirements.get(item_id, 0) + amount
     return requirements
 
@@ -1324,7 +1331,7 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
                 for key in ("netWeightGrams", "pieceWeightGrams"):
                     if key in component:
                         value = component[key]
-                        _require(isinstance(value, (int, float)) and isfinite(value) and value > 0, "Нетто и масса штуки должны быть положительными числами в граммах")
+                        _require(isinstance(value, (int, float)) and isfinite(value) and value > 0, "Нетто и масса штуки должны быть положительными числами в килограммах")
 
     if action == "stock.writeoff":
         branch_id = str(payload.get('branchId') or '') if user['role'] == 'owner' else _branch_user(user)
@@ -1363,7 +1370,7 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
         except CompositionError as error:
             raise WorkspaceError(str(error)) from error
         factor = weight * 1000 / _number(preparation.get('yield'), minimum=.001)
-        requirements = [(row['ingredientId'], row['gross'] / 1000 * factor) for row in components]
+        requirements = [(row['ingredientId'], _stored_quantity(state, row['ingredientId'], row['gross'] / 1000 * factor)) for row in components]
         _require(requirements, 'Заполните состав полуфабриката')
         for identity, required in requirements:
             _require(required <= _stock(state, branch_id, identity) + .000001,
@@ -1563,7 +1570,7 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
         if action != "ingredient.upsert" and "portionSize" in payload:
             size = payload["portionSize"]
             _require(size is None or (isinstance(size, (int, float)) and not isinstance(size, bool) and isfinite(size) and size > 0), "Укажите положительный объём или вес модификации")
-            _require(size is None or payload.get("portionUnit") in {"мл", "г", "шт"}, "Выберите мл, г или шт")
+            _require(size is None or payload.get("portionUnit") in {"мл", "кг", "г", "шт"}, "Выберите мл, кг или шт")
         collection_name = {"ingredient.upsert": "ingredients", "product.upsert": "products", "recipe.upsert": "recipes"}[action]
         collection = state[collection_name]
         entry = _find(collection, payload.get("id"))
@@ -1581,10 +1588,12 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
                 for branch in state["branches"]:
                     _set_stock(state, branch["id"], entry_id, 0, 0)
         if collection_name == "ingredients":
-            _require(str(payload.get("unit", "кг")) in {"кг", "л", "шт"}, "Выберите граммы, миллилитры или штуки")
+            requested_unit = str(payload.get("unit", entry.get("unit", "кг")))
+            legacy_unchanged_unit = entry is not None and requested_unit == str(entry.get("unit", "")) and requested_unit in {"г", "мл"}
+            _require(requested_unit in {"кг", "л", "шт"} or legacy_unchanged_unit, "Выберите кг, л или шт")
             if "pieceWeightGrams" in payload:
                 weight = payload["pieceWeightGrams"]
-                _require(isinstance(weight, (float, int)) and isfinite(weight) and weight >= 0, "Укажите корректную массу штуки в граммах")
+                _require(isinstance(weight, (float, int)) and isfinite(weight) and weight >= 0, "Укажите корректную массу штуки в килограммах")
             from .ingredient_rules import loss_changes, parse_losses
             try:
                 normalized_losses = parse_losses(payload.get('losses', entry.get('losses')))
@@ -1637,8 +1646,8 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
                 # Converting grams to fractional pieces can introduce round-off.
                 if net > gross and isclose(net, gross, rel_tol=1e-9, abs_tol=1e-6):
                     net = gross
-                unit = "шт" if ingredient.get("unit") == "шт" else "мл" if ingredient.get("unit") == "л" else "г"
-                scale = 1000 if unit == "шт" else 1
+                unit = "шт" if ingredient.get("unit") == "шт" else ingredient.get("unit") or "кг"
+                scale = 1000
                 _require(net <= gross, f"{label}: нетто ({net / scale:g} {unit}) больше брутто ({gross / scale:g} {unit})")
                 identity = {"preparationId": str(preparation_id)} if preparation_id is not None else {"ingredientId": ingredient_id}
                 components.append({**raw, **identity, "gross": gross, "net": net})
@@ -2457,7 +2466,10 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
             missing = required - _stock(state, branch_id, component["ingredientId"])
             if missing > 0.0001:
                 ingredient = _entity(state, component["ingredientId"]) or {}
-                shortages.append(f"{ingredient.get('name', component['ingredientId'])}: {missing:.3f} {ingredient.get('unit', '')}".strip())
+                unit = ingredient.get('unit', '')
+                shown_missing = missing / 1000 if unit in {'г', 'мл'} else missing
+                shown_unit = {'г': 'кг', 'мл': 'л'}.get(unit, unit)
+                shortages.append(f"{ingredient.get('name', component['ingredientId'])}: {shown_missing:.3f} {shown_unit}".strip())
         _require(not shortages, "На точке недостаточно сырья. Не хватает: " + "; ".join(shortages), 409)
         number = _next_number("АП", logistics["batches"])
         total_cost = 0.0

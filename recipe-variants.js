@@ -25,7 +25,8 @@
   function toggle() {el('recipeVariantsSection').classList.toggle('hidden',!el('recipeVariantsEnabled').checked);}
   function open(recipe) {
     const grouped=Boolean(recipe?.variantName);
-    rows=grouped ? [recipe,...recipes.filter(r=>String(r.parentId)===String(recipe.id))].map(r=>({...structuredClone(r),name:r.variantName})) : [{...structuredClone(recipe || {}),id:recipe?.id || null,name:'',price:Number(el('recipePriceInput').value || 0),yield:Number(el('recipeYieldInput').value || 0),components:structuredClone(recipeDraftComponents),...CatalogCover.read('recipe')}];
+    rows=grouped ? [recipe,...recipes.filter(r=>String(r.parentId)===String(recipe.id))].map(r=>({...structuredClone(r),name:r.variantName,yield:Number(r.yield||0)/1000})) : [{...structuredClone(recipe || {}),id:recipe?.id || null,name:'',price:Number(el('recipePriceInput').value || 0),yield:Number(el('recipeYieldInput').value || 0),components:structuredClone(recipeDraftComponents),...CatalogCover.read('recipe')}];
+    rows=rows.map(row=>({...row,...(row.portionUnit==='г'?{portionSize:row.portionSize == null ? null : Number(row.portionSize)/1000,portionUnit:'кг'}:{})}));
     active=0;
     el('recipeVariantsEnabled').checked=grouped;
     el('recipeVariantsEnabled').disabled=grouped;
@@ -42,13 +43,14 @@
     const hasPaidModifier=modifierData.modifierSets.some(group=>group.options.some(option=>option.price>0));
     const name=el('recipeNameInput').value.trim(),station=el('recipeStationInput').value;
     if(!name || !station || !rows.length || rows.some(r=>!r.name || !Number.isFinite(r.price) || r.price<0 || !Number.isFinite(r.yield) || r.yield<=0 || !r.components.length || (r.portionSize!=null && (!Number.isFinite(r.portionSize) || r.portionSize<=0))) || (!rows.some(r=>r.price>0) && !hasPaidModifier) || new Set(rows.map(r=>r.name.toLocaleLowerCase('ru'))).size!==rows.length){showToast('Укажите разные названия модификаций, выход, состав и цену блюда или платного варианта');return true;}
-    const payload={...modifierData,id:editingRecipeId,name,category:el('recipeCategoryInput').value,station,variants:rows.map(r=>({...r,modifierSetIds:modifierData.modifierSetIds,portionSize:r.portionSize ?? null,portionUnit:r.portionUnit || 'мл'}))};
+    const persistedRows=rows.map(r=>({...r,yield:Number(r.yield)*1000,modifierSetIds:modifierData.modifierSetIds,portionSize:r.portionSize ?? null,portionUnit:r.portionUnit || 'мл'}));
+    const payload={...modifierData,id:editingRecipeId,name,category:el('recipeCategoryInput').value,station,variants:persistedRows};
     let response;
     if(serverMode){response=await runServerAction('recipe.group.upsert',payload);if(!response)return true;}
     else {
       let next=Math.max(100,...recipes.map(r=>Number(r.id)||0))+1;
       const rootId=editingRecipeId || next++;
-      rows.forEach((row,i)=>{
+      persistedRows.forEach((row,i)=>{
         const id=i===0 ? rootId : row.id || next++;
         let item=recipes.find(r=>r.id===id);if(!item){item={id};recipes.push(item);}
         Object.assign(item,row,{id,name:`${name} — ${row.name}`,category:payload.category,station,groupName:name,variantName:row.name,parentId:i===0 ? null : rootId,modifierSetIds:modifierData.modifierSetIds});

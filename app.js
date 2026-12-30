@@ -30,6 +30,14 @@ const $ = (selector) => document.querySelector(selector);
 const money = (value) => window.CompanySettings.currency(value, posCompanySettings().general.currency);
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[character]);
 const posIcon = (name) => `<svg class="ui-icon" aria-hidden="true"><use href="#pos-${name}"></use></svg>`;
+const displayUnit = unit => window.CatalogUnits.label(unit || 'шт');
+const displayQuantity = (value, unit) => window.CatalogUnits.quantity(value, unit || 'шт');
+const storedQuantity = (value, unit) => window.CatalogUnits.stockQuantity(value, unit || 'шт');
+const displayPrice = (value, unit) => window.CatalogUnits.price(value, unit || 'шт');
+const storedPrice = (value, unit) => window.CatalogUnits.stockPrice(value, unit || 'шт');
+function normalizePosSupplyContext(context) {
+  return {...context, items:(context?.items || []).map(item=>({...item,storageUnit:item.storageUnit||item.unit||'шт',unit:displayUnit(item.unit||'шт'),averageCost:displayPrice(item.averageCost||0,item.unit||'шт')}))};
+}
 
 function operatorCan(permission) {
   if (!activeOperator) return false;
@@ -91,14 +99,15 @@ function hydrateWorkspace(response) {
   const readyProducts = (workspaceState.products || []).filter((product) => product.is_active !== false).map((product) => ({
     id: String(product.id),
     name: product.name,
-    price: Number(product.price || 0),
+    price: displayPrice(Number(product.price || 0), product.unit || "шт"),
     category: product.category,
     image: product.image || "",
     groupName: product.groupName || "", parentId: product.parentId || "", variantName: product.variantName || "", barcode: product.barcode || "", station: product.station || "",
     modifierSetIds: product.modifierSetIds || [],
     color: product.color || workspaceState.menuCategories?.find((category) => category.name === product.category)?.color || "#7b8ba2",
-    unit: product.unit || "шт",
-    available: Math.max(0, Number(branchStock[String(product.id)] || 0)),
+    unit: displayUnit(product.unit || "шт"),
+    storageUnit: product.unit || "шт",
+    available: Math.max(0, displayQuantity(Number(branchStock[String(product.id)] || 0), product.unit || "шт")),
     kind: "product",
     noDiscount: Boolean(product.noDiscount)
   }));
@@ -281,6 +290,17 @@ function renderProducts() {
 
 function cartQuantityFor(productId, lotId = undefined) {
   return [...cart.values()].filter(item => String(item.id) === String(productId) && (lotId === undefined || String(item.lotId || "") === String(lotId || ""))).reduce((sum, item) => sum + Number(item.quantity || 0), 0);
+}
+
+function salePayloadItem(item) {
+  return {id:item.id,quantity:storedQuantity(item.quantity,item.storageUnit || item.unit || 'шт'),lotId:item.lotId,modifiers:item.modifiers || []};
+}
+
+function salePayloadItems() { return [...cart.values()].map(salePayloadItem); }
+
+function orderLineQuantity(row) {
+  const product = products.find(entry => entry.id === String(row.id));
+  return displayQuantity(Number(row.quantity || 0), product?.storageUnit || row.unit || 'шт');
 }
 
 function modifierSetById(setId) {
@@ -579,7 +599,7 @@ async function recoverPayment() {
     const response = await window.AshkanaApi.action('sale.create', pending.payload);
     try{localStorage.removeItem(paymentRetryKey());}catch(_){/* A storage cleanup failure must not replay a confirmed payment. */}
     hydrateWorkspace(response);
-    const currentItems = [...cart.values()].map(item=>({id:item.id,quantity:item.quantity,lotId:item.lotId,modifiers:item.modifiers || []}));
+    const currentItems = salePayloadItems();
     if (JSON.stringify(currentItems)===JSON.stringify(pending.payload.items)) { closePayment(); startNewOrder(); }
     showToast('Оплата восстановлена. Чек сохранён один раз.');
   } catch (error) {
@@ -616,7 +636,7 @@ async function completePayment() {
       customerId: currentCustomer?.id || null,
       discountPercent: currentDiscountPercent(),
       comment: $("#orderComment").value.trim(),
-      items: [...cart.values()].map((item) => ({ id: item.id, quantity: item.quantity, lotId: item.lotId, modifiers: item.modifiers || [] }))
+      items: salePayloadItems()
     };
     const prior = pendingPayment();
     const request = prior || {payload:{...payload,requestId:crypto.randomUUID()}};
@@ -681,7 +701,7 @@ function orderTotal(order) {
   let discountable = 0;
   const subtotal = (order.items || []).reduce((sum, row) => {
     const product = products.find((entry) => entry.id === String(row.id));
-    const lineTotal = (Number(product?.price ?? row.price ?? 0) + modifierExtraPrice(row.modifiers)) * Number(row.quantity || 0);
+    const lineTotal = (Number(product?.price ?? displayPrice(row.price ?? 0,row.unit||'шт')) + modifierExtraPrice(row.modifiers)) * orderLineQuantity(row);
     if (!product?.noDiscount) discountable += lineTotal;
     return sum + lineTotal;
   }, 0);
@@ -698,13 +718,13 @@ function renderOpenOrders() {
   const cancelled=posState.cancelledOrders || [];
   $('#cancelledOrderHistory').classList.toggle('hidden',!cancelled.length);
   $('#cancelledOrderCount').textContent=cancelled.length;
-  $('#cancelledOrderList').innerHTML=cancelled.slice(0,50).map(order=>`<article class="cancelled-order-entry"><strong>${escapeHtml(order.number)} · ${escapeHtml(order.label || 'Заказ')}</strong><small>${escapeHtml(new Date(order.cancelledAt).toLocaleString('ru-RU'))} · ${escapeHtml(order.cancelledBy)}</small><p>${escapeHtml(order.cancelReason)}</p><details><summary>Состав</summary><ul>${(order.items || []).map(item=>`<li>${escapeHtml(item.name || item.id)} × ${Number(item.quantity)}</li>`).join('')}</ul></details></article>`).join('')+(cancelled.length>50?'<p class="drawer-help">Показаны последние 50 отмен.</p>':'');
+  $('#cancelledOrderList').innerHTML=cancelled.slice(0,50).map(order=>`<article class="cancelled-order-entry"><strong>${escapeHtml(order.number)} · ${escapeHtml(order.label || 'Заказ')}</strong><small>${escapeHtml(new Date(order.cancelledAt).toLocaleString('ru-RU'))} · ${escapeHtml(order.cancelledBy)}</small><p>${escapeHtml(order.cancelReason)}</p><details><summary>Состав</summary><ul>${(order.items || []).map(item=>`<li>${escapeHtml(item.name || item.id)} × ${displayQuantity(Number(item.quantity),item.unit||'шт')} ${escapeHtml(displayUnit(item.unit||'шт'))}</li>`).join('')}</ul></details></article>`).join('')+(cancelled.length>50?'<p class="drawer-help">Показаны последние 50 отмен.</p>':'');
   const orders = posState.openOrders || [];
   $("#openOrdersCount").textContent = orders.length;
   $("#openOrdersCount").classList.toggle("hidden", !orders.length);
   $("#openOrdersList").innerHTML = orders.length ? orders.map((order) => {
     const date = new Date(order.updatedAt || order.createdAt);
-    const quantity = (order.items || []).reduce((sum, item) => sum + Number(item.quantity || 0), 0);
+    const quantity = (order.items || []).reduce((sum, item) => sum + orderLineQuantity(item), 0);
     const delivery = posCompanySettings().delivery;
     const stages = ["new", ...(delivery.useReadyStatus ? ["ready"] : []), "en-route", ...(delivery.useDeliveredStatus ? ["delivered"] : [])];
     const next = order.orderType === "delivery" ? stages[stages.indexOf(order.status || "new") + 1] : null;
@@ -735,7 +755,7 @@ async function saveOpenOrder(printByStation = false) {
       customerId: currentCustomer?.id || null,
       discountPercent: currentDiscountPercent(),
       comment: $("#orderComment").value.trim(),
-      items: [...cart.values()].map((item) => ({ id: item.id, quantity: item.quantity, lotId: item.lotId, modifiers: item.modifiers || [] })),
+      items: salePayloadItems(),
     });
     hydrateWorkspace(response);
     cart.clear();
@@ -759,11 +779,11 @@ async function loadOpenOrder(orderId) {
   if (!order) return;
   const restored = new Map();
   for (const row of order.items || []) {
-    const product = products.find((entry) => entry.id === String(row.id)) || { id:String(row.id), name:row.name || 'Недоступная позиция', price:Number(row.price || 0), unit:row.unit || 'шт', available:0, kind:'product' };
+    const product = products.find((entry) => entry.id === String(row.id)) || { id:String(row.id), name:row.name || 'Недоступная позиция', price:displayPrice(Number(row.price || 0),row.unit||'шт'), unit:displayUnit(row.unit||'шт'), storageUnit:row.unit||'шт', available:0, kind:'product' };
     const lot = row.lotId ? product.availableLots?.find(lot=>lot.id===row.lotId) : null;
     const modifiers = row.modifiers || [];
     const key = modifiersCartKey(product, row.lotId || null, modifiers);
-    restored.set(key, { ...product, cartKey:key, modifiers, price:Number(product.price || 0) + modifierExtraPrice(modifiers), lotId:row.lotId || undefined, servingLine:lot ? `${lot.line} · ${lot.batchNumber}` : '', available:row.lotId ? Number(lot?.available || 0) : product.available, quantity:Number(row.quantity) });
+    restored.set(key, { ...product, cartKey:key, modifiers, price:Number(product.price || 0) + modifierExtraPrice(modifiers), lotId:row.lotId || undefined, servingLine:lot ? `${lot.line} · ${lot.batchNumber}` : '', available:row.lotId ? Number(lot?.available || 0) : product.available, quantity:displayQuantity(Number(row.quantity),product.storageUnit||row.unit||'шт') });
   }
   try {
     cart = restored;
@@ -958,7 +978,7 @@ function kitchenOrderHtml(order) {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push({...line, name:line.name || product?.name || line.id});
   }
-  return [...groups].map(([route,lines]) => `<section class="kitchen-print-ticket"><h1>${escapeHtml(route)}</h1><p>Заказ ${escapeHtml(order.number || order.id || "")}</p>${order.table ? `<p>Стол: ${escapeHtml(order.table)}</p>` : ""}${lines.map(line=>`<p><span>${escapeHtml(line.name)}</span><b>× ${Number(line.quantity)}</b></p>${modifierLabel(line) ? `<small>${escapeHtml(modifierLabel(line))}</small>` : ""}`).join("")}${order.comment ? `<hr><p>${escapeHtml(order.comment)}</p>` : ""}</section>`).join("");
+  return [...groups].map(([route,lines]) => `<section class="kitchen-print-ticket"><h1>${escapeHtml(route)}</h1><p>Заказ ${escapeHtml(order.number || order.id || "")}</p>${order.table ? `<p>Стол: ${escapeHtml(order.table)}</p>` : ""}${lines.map(line=>`<p><span>${escapeHtml(line.name)}</span><b>× ${displayQuantity(Number(line.quantity),line.unit||'шт')} ${escapeHtml(displayUnit(line.unit||'шт'))}</b></p>${modifierLabel(line) ? `<small>${escapeHtml(modifierLabel(line))}</small>` : ""}`).join("")}${order.comment ? `<hr><p>${escapeHtml(order.comment)}</p>` : ""}</section>`).join("");
 }
 function printKitchenOrder(order) {
   const html = kitchenOrderHtml(order);
@@ -1041,7 +1061,7 @@ function updatePosSupplyRow(row, suggestPrice = false) {
   const priceInput = row.querySelector("[data-supply-price]");
   if (item && suggestPrice) {
     const supplierPrice = currentPosSupplier()?.prices?.[String(item.id)];
-    priceInput.value = supplyMoney(supplierPrice || item.averageCost || 0) || "";
+    priceInput.value = supplyMoney(supplierPrice ? displayPrice(supplierPrice,item.storageUnit) : item.averageCost || 0) || "";
   }
   const total = Number(row.querySelector("[data-supply-quantity]").value || 0) * Number(priceInput.value || 0);
   row.querySelector("[data-supply-row-total]").textContent = money(total);
@@ -1112,7 +1132,7 @@ async function openPosSupply() {
   const button = $("#supplyButton");
   button.disabled = true;
   try {
-    posSupplyContext = await window.AshkanaApi.posSupplyContext();
+    posSupplyContext = normalizePosSupplyContext(await window.AshkanaApi.posSupplyContext());
     renderPosSupplyContext();
     restoreSupplyDraft();
     $("#supplyDrawer").classList.remove("hidden");
@@ -1127,11 +1147,11 @@ async function savePosSupply(event) {
   event.preventDefault();
   if ($("#savePosSupplyButton").disabled || posSupplyImportBusy || posSupplyImportData || posSupplySaving || window.SupplyPhotos?.blocksSave()) return;
   const rows = [...document.querySelectorAll("#posSupplyLines .supply-line")];
-  const items = rows.map((row) => ({
-    itemId: row.querySelector("[data-supply-item]").value,
-    quantity: Number(row.querySelector("[data-supply-quantity]").value || 0),
-    price: Number(row.querySelector("[data-supply-price]").value || 0),
-  }));
+  const items = rows.map((row) => {
+    const itemId = row.querySelector("[data-supply-item]").value;
+    const unit = posSupplyContext.items.find(item=>String(item.id)===itemId)?.storageUnit || 'шт';
+    return {itemId,quantity:storedQuantity(Number(row.querySelector("[data-supply-quantity]").value || 0),unit),price:storedPrice(Number(row.querySelector("[data-supply-price]").value || 0),unit)};
+  });
   const total = posSupplyTotal();
   const mode = $("#posSupplyPaymentMode").value;
   const paidAmount = mode === "paid" ? total : mode === "partial" ? supplyMoney($("#posSupplyPaidAmount").value || 0) : 0;
@@ -1172,7 +1192,7 @@ async function savePosSupply(event) {
     showToast("Поставка принята, остатки обновлены");
     try {
       const refreshed = await window.AshkanaApi.posSupplyContext();
-      if (savedScope === supplyDraftKey()) { posSupplyContext = refreshed; renderPosRecentSupplies(); }
+      if (savedScope === supplyDraftKey()) { posSupplyContext = normalizePosSupplyContext(refreshed); renderPosRecentSupplies(); }
     } catch { /* Keep the previous history: POS workspace omits supply records. */ }
   } catch (error) {
     showToast(error.message || "Не удалось принять поставку");
@@ -1215,6 +1235,13 @@ function supplyImportUnit(value) {
     'шт': ['piece', 1], 'штука': ['piece', 1], 'штук': ['piece', 1], 'pcs': ['piece', 1], 'pc': ['piece', 1],
   };
   return {key: unit, dimension: units[unit]?.[0], scale: units[unit]?.[1]};
+}
+
+function supplyImportDisplay(row) {
+  const unit = supplyImportUnit(row.unit);
+  if (unit.dimension === 'weight' && unit.scale === 0.001) return `${Number(row.quantity) / 1000} кг`;
+  if (unit.dimension === 'volume' && unit.scale === 0.001) return `${Number(row.quantity) / 1000} л`;
+  return `${row.quantity} ${row.unit}`;
 }
 
 function supplyImportValues(row, itemId) {
@@ -1286,7 +1313,7 @@ async function importPosSupplyFile(file) {
     if (!Array.isArray(data.rows) || !data.rows.length) throw new Error('В файле нет позиций поставки');
     posSupplyImportData = data;
     $("#posSupplyImportFileName").textContent = file.name;
-    $("#posSupplyImportRows").innerHTML = data.rows.map((row, index) => `<div class="pos-supply-import-row" data-supply-import-row="${index}"><div><strong>${escapeHtml(row.name)}</strong><small>Строка ${escapeHtml(row.row)} · ${escapeHtml(Number(row.quantity).toLocaleString('ru-RU', {maximumFractionDigits: 6}))} ${escapeHtml(row.unit)} · ${escapeHtml(money(row.total))}</small></div><div><select data-supply-import-item aria-label="Позиция Oimo для ${escapeHtml(row.name)}">${supplyImportItemOptions(row.itemId)}</select><small data-supply-import-hint></small></div></div>`).join('');
+    $("#posSupplyImportRows").innerHTML = data.rows.map((row, index) => `<div class="pos-supply-import-row" data-supply-import-row="${index}"><div><strong>${escapeHtml(row.name)}</strong><small>Строка ${escapeHtml(row.row)} · ${escapeHtml(supplyImportDisplay(row))} · ${escapeHtml(money(row.total))}</small></div><div><select data-supply-import-item aria-label="Позиция Oimo для ${escapeHtml(row.name)}">${supplyImportItemOptions(row.itemId)}</select><small data-supply-import-hint></small></div></div>`).join('');
     $("#posSupplyImportPreview").classList.remove('hidden');
     $("#posSupplyImportRows").scrollTop = 0;
     $("#posSupplyImportStatus").textContent = '';
@@ -1459,7 +1486,7 @@ function renderHistory() {
   const sale=filtered.find(sale=>sale.id===selectedReceiptId);
   if (!sale) { $("#archiveDetails").innerHTML='<p class="history-empty">Выберите другую смену или измените фильтр</p>';return; }
   const line=(label,value)=>`<div class="archive-total-line"><span>${label}</span><strong>${value}</strong></div>`;
-  $("#archiveDetails").innerHTML=`<header class="archive-detail-header"><h2>Чек №${escapeHtml(sale.number)}</h2><button id="archivePrint" class="secondary-button" type="button">Печать чека</button><span>${sale.refundedAt?'Возврат':'Оплачен'}</span></header><dl class="archive-meta"><dt>Кассир</dt><dd>${escapeHtml(sale.cashier||'Не указан')}</dd>${sale.openedAt?`<dt>Открыт</dt><dd>${escapeHtml(new Date(sale.openedAt).toLocaleString('ru-RU'))}</dd>`:''}<dt>Закрыт</dt><dd>${escapeHtml(receiptHistoryDate(sale))}</dd>${sale.customerName?`<dt>Гость</dt><dd>${escapeHtml(sale.customerName)}</dd>`:''}${sale.table?`<dt>Стол</dt><dd>${escapeHtml(sale.table)}</dd>`:''}</dl><div class="archive-items"><table><thead><tr><th>Наименование</th><th>Кол-во</th><th>Цена</th><th>Итого</th></tr></thead><tbody>${(sale.items||[]).map(item=>`<tr><td>${escapeHtml(item.name)}</td><td>${Number(item.quantity).toLocaleString('ru-RU')} ${escapeHtml(item.unit||'')}</td><td>${money(item.price)}</td><td>${money(Number(item.price)*Number(item.quantity))}</td></tr>`).join('')}</tbody></table></div><div class="archive-totals">${sale.discountAmount?line('Скидка','−'+money(sale.discountAmount)):''}${sale.serviceAmount?line('Обслуживание',money(sale.serviceAmount)):''}${sale.deliveryAmount?line('Доставка',money(sale.deliveryAmount)):''}${sale.rounding?line('Округление','−'+money(sale.rounding)):''}${line('Итого',money(sale.total))}</div><h3>Оплата</h3>${salePaymentParts(sale).filter(part=>Number(part.amount)>0).map(part=>line(escapeHtml(paymentLabels[part.method] || part.method),money(part.amount))).join('')}${Number(sale.change)>0?line('Сдача',money(sale.change)):''}${sale.comment?`<p class="archive-comment">${escapeHtml(sale.comment)}</p>`:''}${sale.refundedAt?`<p class="archive-refund">Возврат · ${escapeHtml(new Date(sale.refundedAt).toLocaleString('ru-RU'))}<br>${escapeHtml(sale.refundedBy||'')} · ${escapeHtml(sale.refundReason||'')}</p>`:sale.paymentMethod !== 'external' && operatorCan('posRefunds')?`<details class="archive-refund"><summary>Оформить возврат</summary><p class="drawer-help">По карте и QR деньги возвращаются отдельно через банк или платёжный терминал. Готовые блюда автоматически на раздачу не возвращаются.</p><form data-refund-form="${escapeHtml(sale.id)}"><input name="reason" required maxlength="200" placeholder="Причина возврата"><button class="danger-button" type="submit">Подтвердить возврат</button></form></details>`:''}`;
+  $("#archiveDetails").innerHTML=`<header class="archive-detail-header"><h2>Чек №${escapeHtml(sale.number)}</h2><button id="archivePrint" class="secondary-button" type="button">Печать чека</button><span>${sale.refundedAt?'Возврат':'Оплачен'}</span></header><dl class="archive-meta"><dt>Кассир</dt><dd>${escapeHtml(sale.cashier||'Не указан')}</dd>${sale.openedAt?`<dt>Открыт</dt><dd>${escapeHtml(new Date(sale.openedAt).toLocaleString('ru-RU'))}</dd>`:''}<dt>Закрыт</dt><dd>${escapeHtml(receiptHistoryDate(sale))}</dd>${sale.customerName?`<dt>Гость</dt><dd>${escapeHtml(sale.customerName)}</dd>`:''}${sale.table?`<dt>Стол</dt><dd>${escapeHtml(sale.table)}</dd>`:''}</dl><div class="archive-items"><table><thead><tr><th>Наименование</th><th>Кол-во</th><th>Цена</th><th>Итого</th></tr></thead><tbody>${(sale.items||[]).map(item=>`<tr><td>${escapeHtml(item.name)}</td><td>${displayQuantity(Number(item.quantity),item.unit||'шт').toLocaleString('ru-RU')} ${escapeHtml(displayUnit(item.unit||'шт'))}</td><td>${money(displayPrice(item.price,item.unit||'шт'))}</td><td>${money(Number(item.price)*Number(item.quantity))}</td></tr>`).join('')}</tbody></table></div><div class="archive-totals">${sale.discountAmount?line('Скидка','−'+money(sale.discountAmount)):''}${sale.serviceAmount?line('Обслуживание',money(sale.serviceAmount)):''}${sale.deliveryAmount?line('Доставка',money(sale.deliveryAmount)):''}${sale.rounding?line('Округление','−'+money(sale.rounding)):''}${line('Итого',money(sale.total))}</div><h3>Оплата</h3>${salePaymentParts(sale).filter(part=>Number(part.amount)>0).map(part=>line(escapeHtml(paymentLabels[part.method] || part.method),money(part.amount))).join('')}${Number(sale.change)>0?line('Сдача',money(sale.change)):''}${sale.comment?`<p class="archive-comment">${escapeHtml(sale.comment)}</p>`:''}${sale.refundedAt?`<p class="archive-refund">Возврат · ${escapeHtml(new Date(sale.refundedAt).toLocaleString('ru-RU'))}<br>${escapeHtml(sale.refundedBy||'')} · ${escapeHtml(sale.refundReason||'')}</p>`:sale.paymentMethod !== 'external' && operatorCan('posRefunds')?`<details class="archive-refund"><summary>Оформить возврат</summary><p class="drawer-help">По карте и QR деньги возвращаются отдельно через банк или платёжный терминал. Готовые блюда автоматически на раздачу не возвращаются.</p><form data-refund-form="${escapeHtml(sale.id)}"><input name="reason" required maxlength="200" placeholder="Причина возврата"><button class="danger-button" type="submit">Подтвердить возврат</button></form></details>`:''}`;
   const historyGroup = receiptHistoryGroup(sale);
   $('#archiveDetails .archive-meta').insertAdjacentHTML('afterbegin', `<dt>Смена</dt><dd>${escapeHtml(historyGroup.title || historyShiftTitle(historyGroup.shift))}<small class="archive-shift-caption">${escapeHtml(historyGroup.caption ?? historyShiftCaption(historyGroup.shift))}</small></dd>`);
 }
@@ -2177,7 +2204,7 @@ function transferHistoryCard(row) {
   const difference = transferHasDifference(row);
   const state = difference ? 'difference' : row.status;
   const status = {pending:'Ожидает приёмки',accepted:'Принято',difference:'С расхождением',rejected:'Отказано',canceled:'Отменено'}[state] || 'Передача';
-  const weight = transferGrams;
+  const weight = transferKilograms;
   const event = (title, date, actor, detail = '', shift = null) => `<li><strong>${escapeHtml(title)}</strong><span>${escapeHtml(transferHistoryDate(date))}${actor?.name ? ' · ' + escapeHtml(actor.name) : ''}</span>${shift ? `<span class="history-event-shift">${escapeHtml(historyShiftTitle(shift))} · ${escapeHtml(historyShiftCaption(shift))}</span>` : ''}${detail ? `<p>${escapeHtml(detail)}</p>` : ''}</li>`;
   let events = event('Отправлено на раздачу', row.createdAt, row.actor, weight(row.weight), row.productionShift);
   if (row.status === 'accepted') {
@@ -2285,8 +2312,8 @@ function updateProductionAccess() {
   $("#productionButton").classList.toggle("hidden", !allowed);
   if (!allowed) closeDrawer("#productionDrawer");
 }
-function transferGrams(weight) { return (Number(weight||0)*1000).toLocaleString('ru-RU',{maximumFractionDigits:3})+' г'; }
-function productionUnitFactor(unit,item) { return unit==='portions'?Number(item?.yield||0)/1000:unit==='g'?1/1000:1; }
+function transferKilograms(weight) { return Number(weight||0).toLocaleString('ru-RU',{maximumFractionDigits:3})+' кг'; }
+function productionUnitFactor(unit,item) { return unit==='portions'?Number(item?.yield||0)/1000:1; }
 function productionSelected(row = $('#productionLines .production-line')) {
   return productionData.recipes.find(item => String(item.id) === row?.querySelector('[data-production-item]').value);
 }
@@ -2301,7 +2328,7 @@ function numberProductionRows() {
 function addProductionLine() {
   if(document.querySelectorAll('#productionLines .production-line').length>=100)return;
   const row=document.createElement('div');row.className='production-line';
-  row.innerHTML=`<div class="production-line-heading"><strong data-row-title></strong><button class="icon-button danger-button" type="button" data-remove-production aria-label="Удалить блюдо">×</button></div><label>Найти блюдо<input data-production-search type="search" placeholder="Введите название" autocomplete="off" aria-label="Поиск блюда для передачи"></label><label>Блюдо<select data-production-item required></select></label><div class="production-quantity"><label>Количество<input data-production-quantity type="number" min="0.001" step="0.001" required inputmode="decimal"></label><label>Единица<select data-production-unit><option value="g">г</option><option value="kg">кг</option><option value="portions">порции / шт.</option></select></label></div>`;
+  row.innerHTML=`<div class="production-line-heading"><strong data-row-title></strong><button class="icon-button danger-button" type="button" data-remove-production aria-label="Удалить блюдо">×</button></div><label>Найти блюдо<input data-production-search type="search" placeholder="Введите название" autocomplete="off" aria-label="Поиск блюда для передачи"></label><label>Блюдо<select data-production-item required></select></label><div class="production-quantity"><label>Количество<input data-production-quantity type="number" min="0.001" step="0.001" required inputmode="decimal"></label><label>Единица<select data-production-unit><option value="kg">кг</option><option value="portions">порции / шт.</option></select></label></div>`;
   $('#productionLines').append(row);numberProductionRows();renderProductionOptions(row);row.querySelector('[data-production-search]').focus();
 }
 function renderProductionOptions(row) {
@@ -2318,11 +2345,11 @@ function updateProductionQuantity() {
     const item=productionSelected(row);const unit=row.querySelector('[data-production-unit]').value;const portions=unit==='portions';
     const ready=productionData.batches.filter(batch=>String(batch.recipeId)===String(item?.id)).reduce((sum,batch)=>sum+Number(batch.availableWeight||0),0);
     const kg=ready+Number(item?.maxWeight||0);const input=row.querySelector('[data-production-quantity]');
-    input.step=portions?'1':'0.001';input.min=portions?'1':'0.001';input.max=portions?(item?.yield>0?Math.floor(kg*1000/item.yield+1e-8):0):unit==='g'?Number((kg*1000).toFixed(3)):kg;
+    input.step=portions?'1':'0.001';input.min=portions?'1':'0.001';input.max=portions?(item?.yield>0?Math.floor(kg*1000/item.yield+1e-8):0):kg;
     if(!item||kg<=0)valid=false;
     total+=Number(input.value||0)*productionUnitFactor(unit,item);
   });
-  $('#productionSummary').textContent=`Блюд: ${rows.length} · Всего: ${transferGrams(total)}`;
+  $('#productionSummary').textContent=`Блюд: ${rows.length} · Всего: ${transferKilograms(total)}`;
   $('#saveProductionButton').disabled=productionBusy||!rows.length||!valid;
 }
 async function openPosProduction() {
@@ -2373,7 +2400,7 @@ async function savePosProduction(event) {
   try {
     const response = await window.AshkanaApi.action("batch.serve_many", payload);
     hydrateWorkspace(response); renderProducts();
-    $("#productionResult").textContent = `Блюд: ${items.length} · ${transferGrams(items.reduce((sum,item)=>sum+item.weight,0))} отправлено на приёмку в кассу`;
+    $("#productionResult").textContent = `Блюд: ${items.length} · ${transferKilograms(items.reduce((sum,item)=>sum+item.weight,0))} отправлено на приёмку в кассу`;
     refreshTransferHistory();
     document.querySelectorAll("[data-production-quantity]").forEach(input=>input.value="");
     productionRequest = null;
@@ -2416,17 +2443,17 @@ function renderReceiving() {
   for(const id of receivingDrafts.keys())if(!receivingDocuments.some(doc=>doc.id===id))receivingDrafts.delete(id);
   const query=quickEntryText($('#receivingSearch').value);
   const shown=receivingDocuments.filter(doc=>query.split(' ').every(word=>quickEntryText(`${doc.name} ${doc.sender} ${doc.batchNumber}`).includes(word)));
-  $('#receivingSummary').textContent=`Ожидают: ${receivingDocuments.length} · ${transferGrams(receivingDocuments.reduce((sum,doc)=>sum+Number(doc.weight),0))}`;
+  $('#receivingSummary').textContent=`Ожидают: ${receivingDocuments.length} · ${transferKilograms(receivingDocuments.reduce((sum,doc)=>sum+Number(doc.weight),0))}`;
   $('#receivingList').innerHTML=shown.length?shown.map(doc=>{
-    const draft=receivingDrafts.get(doc.id),weight=draft?.weight??Number((Number(doc.weight)*1000).toFixed(3));
-    return `<form class="receiving-card" data-receiving-id="${escapeHtml(doc.id)}"><div class="receiving-dish"><h3>${escapeHtml(doc.name)}</h3><p>${escapeHtml(doc.batchNumber)} · ${escapeHtml(doc.sender)}</p><small>Отправлено: ${transferGrams(doc.weight)}${doc.legacy?' · Пересчёт остатка':''}</small></div><label class="receiving-weight">Принято, г<input name="actualWeight" type="number" min="0" step="0.001" inputmode="decimal" required value="${escapeHtml(String(weight))}"></label><div class="receiving-actions"><button class="primary-button" type="submit" name="decision" value="accept">Принять</button>${doc.legacy||doc.kind==='handover'?'':'<button class="danger-button" type="submit" name="decision" value="reject" formnovalidate>Отказать</button>'}</div><details class="receiving-reason" ${draft?.open?'open':''}><summary>Причина расхождения / отказа</summary><label>Причина<input name="reason" maxlength="500" placeholder="Обязательно при расхождении или отказе" value="${escapeHtml(draft?.reason||'')}"></label></details></form>`;
+    const draft=receivingDrafts.get(doc.id),weight=draft?.weight??Number(doc.weight);
+    return `<form class="receiving-card" data-receiving-id="${escapeHtml(doc.id)}"><div class="receiving-dish"><h3>${escapeHtml(doc.name)}</h3><p>${escapeHtml(doc.batchNumber)} · ${escapeHtml(doc.sender)}</p><small>Отправлено: ${transferKilograms(doc.weight)}${doc.legacy?' · Пересчёт остатка':''}</small></div><label class="receiving-weight">Принято, кг<input name="actualWeight" type="number" min="0" step="0.001" inputmode="decimal" required value="${escapeHtml(String(weight))}"></label><div class="receiving-actions"><button class="primary-button" type="submit" name="decision" value="accept">Принять</button>${doc.legacy||doc.kind==='handover'?'':'<button class="danger-button" type="submit" name="decision" value="reject" formnovalidate>Отказать</button>'}</div><details class="receiving-reason" ${draft?.open?'open':''}><summary>Причина расхождения / отказа</summary><label>Причина<input name="reason" maxlength="500" placeholder="Обязательно при расхождении или отказе" value="${escapeHtml(draft?.reason||'')}"></label></details></form>`;
   }).join(''):`<p class="production-hint">${receivingDocuments.length?'Ничего не найдено. Измените поиск.':'Нет ожидающих передач.'}</p>`;
 }
 $('#receivingSearch').addEventListener('input',renderReceiving);
 $('#receivingList').addEventListener('input',event=>{
   if(!event.target.matches('[name="actualWeight"]'))return;
   const form=event.target.closest('[data-receiving-id]'),doc=receivingDocuments.find(doc=>doc.id===form.dataset.receivingId);
-  if(doc&&Math.abs(Number(event.target.value)/1000-Number(doc.weight))>0.000001)form.querySelector('details').open=true;
+  if(doc&&Math.abs(Number(event.target.value)-Number(doc.weight))>0.000001)form.querySelector('details').open=true;
 });
 
 async function refreshReceiving() {
@@ -2472,7 +2499,7 @@ $('#receivingList').addEventListener('submit',async event=>{
   const decision=event.submitter?.value || 'accept';
   const doc=receivingDocuments.find(entry=>entry.id===form.dataset.receivingId);if(!doc)return;
   const weightInput=form.elements.actualWeight;
-  const actualWeight=Number(weightInput.value)===Number((Number(doc.weight)*1000).toFixed(3)) ? Number(doc.weight) : Number(weightInput.value)/1000;
+  const actualWeight=Number(weightInput.value);
   const reason=form.elements.reason.value.trim();
   if((decision==='reject'||Math.abs(actualWeight-doc.weight)>0.000001)&&reason.length<3) { form.querySelector('details').open=true;form.elements.reason.focus();$('#receivingError').textContent='Укажите причину отказа или расхождения (не менее 3 символов)';return; }
   const payload={documentId:doc.id,actualWeight,reason};
@@ -2540,12 +2567,16 @@ async function openProductionShift() {
 function productionCountRow(item, kind, index) {
   const nameId=`production-count-${kind}-${index}`;
   const expected=Number(item.quantity);
-  const rounded=Number(expected.toFixed(3));
-  const unit=escapeHtml(item.unit || 'кг');
+  const rawUnit=item.unit || 'кг';
+  const scale=['г','мл'].includes(rawUnit)?0.001:1;
+  const displayUnit=rawUnit==='г'?'кг':rawUnit==='мл'?'л':rawUnit;
+  const rounded=Number((expected*scale).toFixed(3));
+  const unit=escapeHtml(displayUnit);
   return `<div class="production-count-row" ${kind==='batch'?'data-kitchen-batch':'data-ingredient-count'}="${escapeHtml(String(item.id))}">
     <div class="production-count-name"><strong id="${nameId}">${escapeHtml(item.name)}</strong>${item.number?`<small>${escapeHtml(item.number)}</small>`:''}</div>
     <div class="production-count-expected" aria-label="По учёту: ${rounded} ${unit}">${rounded.toLocaleString('ru-RU',{maximumFractionDigits:3})} <span>${unit}</span></div>
     <div class="production-count-input"><input data-actual type="number" min="0" step="0.001" inputmode="decimal" required value="${rounded}" aria-label="Фактический остаток: ${escapeHtml(item.name)}, ${unit}"><span aria-hidden="true">${unit}</span></div>
+    <input type="hidden" data-display-scale value="${scale}">
     <input data-reason class="production-count-reason hidden" minlength="3" maxlength="500" placeholder="Причина расхождения" aria-label="Причина расхождения: ${escapeHtml(item.name)}">
   </div>`;
 }
@@ -2576,7 +2607,8 @@ function updateProductionShiftSummary() {
 // A displayed rounding difference is not a physical stock adjustment.
 function stockCountValue(card, expected) {
   const input = card.querySelector('[data-actual]');
-  return Number(input.value) === Number(input.defaultValue) ? Number(expected) : Number(input.value);
+  const scale=Number(card.querySelector('[data-display-scale]')?.value || 1);
+  return Number(input.value) === Number(input.defaultValue) ? Number(expected) : Number(input.value) / scale;
 }
 
 function updateStockCountReasons(container) {
@@ -2847,7 +2879,7 @@ function salePaymentSummary(sale) { return salePaymentParts(sale).map(part=>`${p
 
 function confirmProductionTransfer(items) {
   const dialog = $("#productionConfirmDialog");
-  $("#productionConfirmSummary").textContent = `Блюд: ${items.length} · ${transferGrams(items.reduce((sum,item)=>sum+item.weight,0))}`;
+  $("#productionConfirmSummary").textContent = `Блюд: ${items.length} · ${transferKilograms(items.reduce((sum,item)=>sum+item.weight,0))}`;
   return new Promise(resolve => {
     dialog.returnValue = "cancel";
     dialog.addEventListener("close", () => resolve(dialog.returnValue === "send"), {once:true});
@@ -3137,7 +3169,7 @@ $('#salesImportFile').onchange = async event => {
     const data = await AshkanaApi.previewSalesImport({file: encoded});
     salesImportData = data; salesImportFile = {file: encoded, fileName: file.name};
     const available = data.recipes;
-    $('#salesImportRows').innerHTML = `<h3>${escapeHtml(data.title)}</h3>${data.rows.map(row => `<div class="sales-import-row" data-import-row="${escapeHtml(row.row)}"><label><input type="checkbox" class="import-select" ${row.posted ? 'disabled' : available.some(r => r.id === row.recipeId) ? 'checked' : ''}> ${escapeHtml(row.name)} — ${row.quantity} ${escapeHtml(row.unit)} · ${money(row.total)} ${row.posted ? '(уже проведено)' : ''}</label><select class="import-recipe" aria-label="Блюдо для ${escapeHtml(row.name)}" ${row.posted ? 'disabled' : ''}><option value="">Выберите блюдо или товар</option>${available.map(r => `<option value="${escapeHtml(r.id)}" ${row.recipeId === r.id ? 'selected' : ''}>${escapeHtml(r.name)} · ${Number(r.availablePortions).toLocaleString('ru-RU', {maximumFractionDigits:3})} ${escapeHtml(r.unit || 'порц.')}</option>`).join('')}</select></div>`).join('')}`;
+    $('#salesImportRows').innerHTML = `<h3>${escapeHtml(data.title)}</h3>${data.rows.map(row => `<div class="sales-import-row" data-import-row="${escapeHtml(row.row)}"><label><input type="checkbox" class="import-select" ${row.posted ? 'disabled' : available.some(r => r.id === row.recipeId) ? 'checked' : ''}> ${escapeHtml(row.name)} — ${displayQuantity(Number(row.quantity),row.unit||'шт')} ${escapeHtml(displayUnit(row.unit||'шт'))} · ${money(row.total)} ${row.posted ? '(уже проведено)' : ''}</label><select class="import-recipe" aria-label="Блюдо для ${escapeHtml(row.name)}" ${row.posted ? 'disabled' : ''}><option value="">Выберите блюдо или товар</option>${available.map(r => `<option value="${escapeHtml(r.id)}" ${row.recipeId === r.id ? 'selected' : ''}>${escapeHtml(r.name)} · ${Number(r.availablePortions).toLocaleString('ru-RU', {maximumFractionDigits:3})} ${escapeHtml(r.unit || 'порц.')}</option>`).join('')}</select></div>`).join('')}`;
   } catch (error) { $('#salesImportError').textContent = error.message; }
   finally { salesImportBusy = false; event.target.disabled = false; $('#salesImportRows').onchange(); }
 };

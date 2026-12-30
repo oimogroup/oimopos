@@ -71,6 +71,10 @@
   }
   function renderDocument() {
     const doc = state.documents[state.index];
+    doc.rows.forEach(row => {
+      if (row.unit === 'г') { row.quantity = Number(row.quantity) / 1000; row.price = Number(row.price) * 1000; row.unit = 'кг'; }
+      else if (row.unit === 'мл') { row.quantity = Number(row.quantity) / 1000; row.price = Number(row.price) * 1000; row.unit = 'л'; }
+    });
     q('posSupplyPhotoDocument').innerHTML = state.documents.map((entry, index) => `<option value="${index}" ${state.used.includes(index) ? 'disabled' : ''}>${escapeHtml(entry.invoiceNumber ? `№ ${entry.invoiceNumber}` : `Накладная ${index + 1}`)}${entry.supplierName ? ' · ' + escapeHtml(entry.supplierName) : ''}${state.used.includes(index) ? ' · Принята' : ''}</option>`).join('');
     q('posSupplyPhotoDocument').value = String(state.index);
     q('posSupplyPhotoWarnings').textContent = [...new Set([...(doc.warnings || []), ...doc.rows.flatMap(row => row.warnings || [])])].join(' ');
@@ -80,7 +84,7 @@
     q('posSupplyPhotoDate').value = doc.receivedAt || (doc.date ? `${doc.date}T00:00` : localDateTimeValue());
     q('posSupplyPhotoTotal').value = doc.total ?? '';
     q('posSupplyPhotoRows').innerHTML = doc.rows.map((row, index) => {
-      const units = [...new Set(['', 'кг', 'г', 'л', 'мл', 'шт', row.unit || ''])];
+      const units = [...new Set(['', 'кг', 'л', 'шт', row.unit || ''])];
       return `<article class="supply-photo-row" data-photo-row="${index}"><strong>${escapeHtml(row.name)}</strong><label>Позиция в Oimo<select data-photo-item>${supplyImportItemOptions(row.itemId)}</select></label><div class="supply-photo-numbers"><label>Количество<input type="number" min="0" step="any" inputmode="decimal" data-photo-quantity value="${escapeHtml(row.quantity ?? '')}"></label><label>Единица<select data-photo-unit>${units.map(unit => `<option value="${escapeHtml(unit)}" ${unit === (row.unit || '') ? 'selected' : ''}>${escapeHtml(unit || 'Выберите…')}</option>`).join('')}</select></label><label>Цена, сом<input type="number" min="0" step="any" inputmode="decimal" data-photo-price value="${escapeHtml(row.price ?? '')}"></label></div><small data-photo-row-check></small></article>`;
     }).join('');
     checkDocument();

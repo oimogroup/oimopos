@@ -31,7 +31,9 @@ def _header_name(value):
 
 _ALIASES = {
     "netWeightGrams": ("масса нетто г", "netWeightGrams"),
+    "netWeightKg": ("масса нетто кг", "netWeightKg"),
     "pieceWeightGrams": ("масса штуки г", "pieceWeightGrams"),
+    "pieceWeightKg": ("масса штуки кг", "pieceWeightKg"),
     "unit": ("ед", "ед.", "единица", "ед. изм.", "ед. измерения", "unit"),
     "process": ("процесс", "process"),
     "usedIn": ("используется в", "usedIn"),
@@ -40,11 +42,15 @@ _ALIASES = {
     "category": ("категория", "category", "категория блюда"),
     "station": ("цех", "station", "цех приготовления"),
     "yield": ("выход", "yield", "выход блюда", "выход, г"),
+    "yieldKg": ("выход, кг", "выход кг", "выход блюда кг", "yield kg", "yield_kg"),
     "weight": ("вес", "weight", "вес блюда", "yield_weight", "вес, г"),
+    "weightKg": ("вес, кг", "вес кг", "вес блюда кг", "weight kg", "weight_kg"),
     "price": ("цена", "price", "цена продажи", "sale_price", "цена, сом"),
     "ingredient": ("ингредиент", "ingredient", "компонент", "продукт", "товар"),
     "gross": ("брутто", "gross", "gross_quantity", "брутто, г"),
+    "grossKg": ("брутто, кг", "брутто кг", "gross kg", "gross_kg"),
     "net": ("нетто", "net", "net_quantity", "нетто, г"),
+    "netKg": ("нетто, кг", "нетто кг", "net kg", "net_kg"),
 }
 _HEADERS = {_header_name(alias): key for key, aliases in _ALIASES.items() for alias in aliases}
 
@@ -58,7 +64,7 @@ def _columns(cells):
             if key in columns:
                 duplicates.add(key)
             columns[key] = column
-    if {"card", "ingredient", "gross"} <= columns.keys():
+    if {"card", "ingredient"} <= columns.keys() and ("gross" in columns or "grossKg" in columns):
         if duplicates:
             raise ValueError("В заголовке повторяются столбцы. Оставьте по одному столбцу каждого вида")
         return columns
@@ -103,16 +109,32 @@ def _table(rows, header):
             ingredient_name = mapped["ingredient"]
             if not ingredient_name:
                 raise ValueError(f"Строка {number}: не указан ингредиент")
-            gross = _number(mapped["gross"], number, "брутто")
-            net = _number(mapped["net"], number, "нетто") if mapped.get("net") else gross
+            gross_kg = _number(mapped["grossKg"], number, "брутто") if mapped.get("grossKg") else None
+            gross = gross_kg if gross_kg is not None else _number(mapped["gross"], number, "брутто")
+            net_kg = _number(mapped["netKg"], number, "нетто") if mapped.get("netKg") else None
+            net = net_kg if net_kg is not None else _number(mapped["net"], number, "нетто") if mapped.get("net") else gross
+            source_unit = "кг" if gross_kg is not None or net_kg is not None else normalize(mapped.get("unit", ""))
             if net > gross:
                 raise ValueError(f"Строка {number}: нетто не может быть больше брутто")
             card_yield = _number(mapped.get("yield", ""), number, "выход", zero=True) if mapped.get("yield") else None
+            if mapped.get("yieldKg"):
+                card_yield = _number(mapped["yieldKg"], number, "выход", zero=True) * 1000
             weight = _number(mapped.get("weight", ""), number, "вес", zero=True) if mapped.get("weight") else None
+            if mapped.get("weightKg"):
+                weight = _number(mapped["weightKg"], number, "вес", zero=True) * 1000
             price = _number(mapped.get("price", ""), number, "цена", zero=True) if mapped.get("price") else None
             kind = str(mapped.get("kind", "")).strip() or "техкарта"
             if kind not in {"техкарта", "полуфабрикат"}:
                 raise ValueError(f"Строка {number}: укажите вид — техкарта или полуфабрикат")
+            explicit_mass = {}
+            if mapped.get("netWeightKg"):
+                explicit_mass["netWeightGrams"] = _import_float(_number(mapped["netWeightKg"], number, "масса нетто") * 1000)
+            elif mapped.get("netWeightGrams"):
+                explicit_mass["netWeightGrams"] = _import_float(_number(mapped["netWeightGrams"], number, "масса нетто"))
+            if mapped.get("pieceWeightKg"):
+                explicit_mass["pieceWeightGrams"] = _import_float(_number(mapped["pieceWeightKg"], number, "масса штуки") * 1000)
+            elif mapped.get("pieceWeightGrams"):
+                explicit_mass["pieceWeightGrams"] = _import_float(_number(mapped["pieceWeightGrams"], number, "масса штуки"))
             result.append({
                 "row": number,
                 "kind": kind,
@@ -125,8 +147,8 @@ def _table(rows, header):
                 "weight": _import_float(weight) if weight is not None else None,
                 "price": _import_float(price) if price is not None else None,
                 "ingredient": ingredient_name,
-                "unit": normalize(mapped.get("unit", "")),
-                **{key: _import_float(_number(mapped[key], number, key)) for key in ("netWeightGrams", "pieceWeightGrams") if mapped.get(key)},
+                "unit": source_unit,
+                **explicit_mass,
                 "gross": _import_float(gross),
                 "net": _import_float(net),
             })
@@ -420,7 +442,7 @@ def prepare_import(state, items):
             raise ValueError(f"«{name}»: цех и выход должны совпадать во всех строках")
         explicit_mass = item.get("netWeightGrams")
         if explicit_mass is not None:
-            explicit_mass = _number(explicit_mass, index, "нетто, г")
+            explicit_mass = _number(explicit_mass, index, "нетто, кг")
             if not math.isfinite(_import_float(explicit_mass)):
                 raise ValueError(f"Строка {index}: нетто должно быть конечным числом")
             group["calculatedYield"] += explicit_mass
@@ -429,7 +451,7 @@ def prepare_import(state, items):
             if piece_weight in (None, ""):
                 group["missingPieceWeight"] = True
             else:
-                group["calculatedYield"] += net / 1000 * _number(piece_weight, index, "масса штуки, г")
+                group["calculatedYield"] += net / 1000 * _number(piece_weight, index, "масса штуки, кг")
         else:
             # Default calculation: 1 ml = 1 g until an explicit yield is supplied.
             group["calculatedYield"] += net

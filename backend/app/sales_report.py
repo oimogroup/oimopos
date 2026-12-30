@@ -88,8 +88,16 @@ def build_report(state, branch_id, start, end, cashier='', cashier_accounts=None
                 qty = dec(item.get('quantity')) * sign
                 row['quantity'] += qty
                 row['total'] += dec(item.get('total', dec(item.get('quantity')) * price)) * sign
+    display_products = []
+    for row in products.values():
+        unit = row['unit']
+        factor = Decimal('0.001') if unit in {'г', 'мл'} else Decimal('1')
+        display_products.append({**row, 'unit': {'г': 'кг', 'мл': 'л'}.get(unit, unit),
+                                 'quantity': float(row['quantity'] * factor),
+                                 'price': float(Decimal(str(row['price'])) / factor),
+                                 'total': float(row['total'])})
     branch = next((b.get('name') for b in state.get('branches', []) if str(b.get('id')) == str(branch_id)), 'Заведение')
-    return {'branch': branch, 'from': start.isoformat(), 'to': end.isoformat(), 'cashier': labels.get(cashier, 'Все кассиры'), 'cashiers': cashiers, 'count': sum(s.get('paymentMethod') != 'external' for s in sold), 'importCount': sum(s.get('paymentMethod') == 'external' for s in sold), 'refundCount': len(returned), 'gross': float(total(sold, 'subtotal')), 'discount': float(total(sold, 'discountAmount')), 'sales': float(total(sold, 'total')), 'refunds': float(total(returned, 'total')), 'net': float(total(sold, 'total') - total(returned, 'total')), 'payments': methods, 'products': [{**r, 'quantity': float(r['quantity']), 'total': float(r['total'])} for r in sorted(products.values(), key=lambda r: r['name'])], 'currency': next((s.get('currency') for s in sold + returned if s.get('currency')), 'KGS')}
+    return {'branch': branch, 'from': start.isoformat(), 'to': end.isoformat(), 'cashier': labels.get(cashier, 'Все кассиры'), 'cashiers': cashiers, 'count': sum(s.get('paymentMethod') != 'external' for s in sold), 'importCount': sum(s.get('paymentMethod') == 'external' for s in sold), 'refundCount': len(returned), 'gross': float(total(sold, 'subtotal')), 'discount': float(total(sold, 'discountAmount')), 'sales': float(total(sold, 'total')), 'refunds': float(total(returned, 'total')), 'net': float(total(sold, 'total') - total(returned, 'total')), 'payments': methods, 'products': [{**r, 'quantity': float(r['quantity']), 'total': float(r['total'])} for r in sorted(display_products, key=lambda r: r['name'])], 'currency': next((s.get('currency') for s in sold + returned if s.get('currency')), 'KGS')}
 
 
 def workbook(report, products=True):

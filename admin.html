@@ -252,7 +252,7 @@
                   <label class="admin-search"><svg class="ui-icon"><use href="#ui-search"/></svg><input id="ingredientSearch" type="search" placeholder="Название, код или штрихкод" aria-label="Поиск ингредиентов"></label>
                   <select id="ingredientCategoryFilter" aria-label="Категория"><option value="">Все категории</option></select>
                   <select id="ingredientBranchFilter" aria-label="Склад"></select>
-                  <details class="ux-advanced-filters"><summary>Ещё фильтры <span id="ingredientExtraFilterCount" hidden></span><svg class="ui-icon" aria-hidden="true"><use href="#ui-chevron"/></svg></summary><div class="ux-filter-fields">                  <select id="ingredientUnitFilter" aria-label="Единица измерения"><option value="">Все единицы</option><option value="кг">г</option><option value="л">мл</option><option>шт</option></select>
+                  <details class="ux-advanced-filters"><summary>Ещё фильтры <span id="ingredientExtraFilterCount" hidden></span><svg class="ui-icon" aria-hidden="true"><use href="#ui-chevron"/></svg></summary><div class="ux-filter-fields">                  <select id="ingredientUnitFilter" aria-label="Единица измерения"><option value="">Все единицы</option><option value="кг">кг</option><option value="л">л</option><option>шт</option></select>
                   <select id="ingredientStockFilter" aria-label="Наличие"><option value="">Любой остаток</option><option value="positive">Есть в наличии</option><option value="zero">Нулевой остаток</option><option value="low">Ниже лимита</option></select>
                   <select id="ingredientUsageFilter" aria-label="Использование"><option value="">Любое использование</option><option value="used">Используется в составах</option><option value="unused">Не используется</option></select>
                   <select id="ingredientSort" aria-label="Сортировка"><option value="name">Название А–Я</option><option value="name-desc">Название Я–А</option><option value="cost">Себестоимость по возрастанию</option><option value="cost-desc">Себестоимость по убыванию</option><option value="stock">Остаток по возрастанию</option><option value="stock-desc">Остаток по убыванию</option></select>
@@ -508,7 +508,7 @@
         <div id="drawerRecipeImportNotes" hidden></div>
         <table class="composition-table"><thead><tr><th>Ингредиент</th><th>Брутто</th><th>Нетто</th><th>Стоимость</th></tr></thead><tbody id="compositionTable"></tbody></table>
         <div class="calculation-note"><svg class="ui-icon"><use href="#ui-info"/></svg><p><strong>Как рассчитано</strong>Себестоимость рассчитывается по брутто и текущей средневзвешенной цене ингредиентов. В столовой сырьё списывается при выпуске партии, в ресторане — при оплате заказа.</p></div>
-        <div class="recipe-result"><span>Выход блюда <b id="drawerYield">0 г</b></span><strong>Итого <b id="drawerTotalCost">0 сом</b></strong></div>
+        <div class="recipe-result"><span>Выход блюда <b id="drawerYield">0 кг</b></span><strong>Итого <b id="drawerTotalCost">0 сом</b></strong></div>
         <button class="primary-button drawer-save" type="button">Сохранить изменения</button>
       </aside>
     </div>
@@ -850,7 +850,7 @@
             <label class="product-variant-mode"><input id="recipeVariantsEnabled" type="checkbox"> С модификациями <small>Разные объёмы или виды со своим составом и ценой</small></label>
             <div id="recipeVariantsSection" class="hidden">
               <div class="recipe-variant-toolbar"><select id="recipeVariantSelect" aria-label="Редактируемая модификация"></select><button id="addRecipeVariant" type="button" class="secondary-action">+ Добавить модификацию</button><button id="removeRecipeVariant" type="button" class="danger-button">Удалить новую</button></div>
-              <div class="catalog-form-grid"><label><span>Название модификации</span><input id="recipeVariantName" maxlength="80" placeholder="Например, 250 мл"></label><label><span>Объём / вес порции</span><input id="recipeVariantSize" type="number" min="0.001" step="any" placeholder="Например, 250"></label><label><span>Единица</span><select id="recipeVariantUnit"><option>мл</option><option>г</option><option>шт</option></select></label></div>
+              <div class="catalog-form-grid"><label><span>Название модификации</span><input id="recipeVariantName" maxlength="80" placeholder="Например, 250 мл"></label><label><span>Объём / вес порции</span><input id="recipeVariantSize" type="number" min="0.001" step="any" placeholder="Размер порции"><small>Вес указывайте в кг, объём — в мл.</small></label><label><span>Единица</span><select id="recipeVariantUnit"><option>мл</option><option>кг</option><option>шт</option></select></label></div>
               <p class="product-variant-help">Цена, выход и состав относятся к выбранной модификации. Новый вариант копирует текущий состав: укажите расход ингредиентов для его порции.</p>
             </div>
           </section>
@@ -886,7 +886,7 @@
               <label class="wide catalog-field-wide"><span>Название ингредиента</span><input id="ingredientNameInput" type="text" placeholder="Например, Говядина" /></label>
 
               <label><span>Единица измерения</span><select id="ingredientUnitInput"><option value="кг">кг</option><option value="л">л</option><option value="шт">шт</option></select><small>Сменить единицу можно, если позиция не используется в остатках, техкартах, складских документах и продажах.</small></label>
-              <label id="ingredientPieceWeightField" hidden><span>Масса одной штуки</span><div class="unit-input"><input id="ingredientPieceWeightInput" type="number" min="0" step="any" placeholder="Например, 55"><b>г</b></div><small>Для расчёта нетто и выхода</small></label>
+              <label id="ingredientPieceWeightField" hidden><span>Масса одной штуки</span><div class="unit-input"><input id="ingredientPieceWeightInput" type="number" min="0" step="any" placeholder="Например, 0,055"><b>кг</b></div><small>Для расчёта нетто и выхода</small></label>
 
 
             </div>
@@ -1151,7 +1151,7 @@
         <div class="receiving-meta" id="receivingMeta"></div>
         <div class="receiving-items" id="receivingItemsEditor"></div>
         <label class="full-label"><span>Комментарий по расхождениям или качеству</span><input id="receivingComment" type="text" placeholder="Необязательно" /></label>
-        <div class="receiving-result"><div><span>Расхождение по количеству</span><strong id="receivingVariance">0 кг</strong></div><div><span>Проблемные позиции</span><strong id="receivingProblemCount">0</strong></div></div>
+        <div class="receiving-result"><div><span>Расхождение по количеству</span><strong id="receivingVariance">0</strong></div><div><span>Проблемные позиции</span><strong id="receivingProblemCount">0</strong></div></div>
         <div class="modal-actions"><button class="secondary-action" data-close="receivingModal" type="button">Отмена</button><button class="primary-button" id="saveReceivingButton" type="button">Подтвердить приёмку</button></div>
       </section>
     </div>
@@ -1159,7 +1159,7 @@
     <div class="modal-backdrop hidden" id="servingTransferModal">
       <section class="admin-modal compact-modal">
         <header><div><p>Кухня → линия раздачи</p><h2 id="servingTransferTitle">Передача готовой партии</h2></div><button class="modal-close icon-button" aria-label="Закрыть" data-close="servingTransferModal" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#ui-close"/></svg></button></header>
-        <div class="modal-grid"><label><span>Передать на раздачу</span><div class="unit-input"><input id="servingTransferWeight" type="number" min="0.001" step="0.001" inputmode="decimal" /><b>г</b></div></label><label><span>Температура блюда</span><div class="unit-input"><input id="servingTransferTemperature" type="number" step="0.1" value="65" /><b>°C</b></div></label></div>
+        <div class="modal-grid"><label><span>Передать на раздачу</span><div class="unit-input"><input id="servingTransferWeight" type="number" min="0.001" step="0.001" inputmode="decimal" /><b>кг</b></div></label><label><span>Температура блюда</span><div class="unit-input"><input id="servingTransferTemperature" type="number" step="0.1" value="65" /><b>°C</b></div></label></div>
         <div class="modal-grid"><label><span>Линия / мармит</span><select id="servingLine"><option>Линия №1 · горячие блюда</option><option>Линия №2 · супы</option><option>Холодная витрина · салаты</option></select></label><label><span>Кто примет</span><select id="servingReceiver" required></select></label></div>
         <div class="document-result"><span>Расчётно получится</span><strong id="servingTransferPortions">0 порций</strong></div>
         <div class="modal-actions"><button class="secondary-action" data-close="servingTransferModal" type="button">Отмена</button><button class="primary-button" id="saveServingTransferButton" type="button">Передать на раздачу</button></div>
@@ -1182,18 +1182,18 @@
     <script src="numeric-inputs.js?v=1"></script>
     <script src="api-client.js?v=telegram-integration-20261123"></script>
     <script src="catalog-cover.js?v=photo-upload-2"></script>
-    <script src="company-settings.js?v=cancel-orders-20261123"></script>
-    <script src="catalog-units.js?v=preparation-components-1"></script>
+    <script src="company-settings.js?v=kilogram-ui-20261230"></script>
+    <script src="catalog-units.js?v=kilogram-ui-20261230"></script>
     <script src="composition-core.js?v=catalog-reliability-20261121"></script>
     <script src="catalog-modifiers.js?v=modifiers-2"></script>
-    <script src="ingredients-list.js?v=list-filters-1"></script>
+    <script src="ingredients-list.js?v=kilogram-ui-20261230"></script>
     <script src="ingredient-picker.js?v=preparation-components-1"></script>
-    <script src="product-variants.js?v=visible-photos-20261121"></script>
-    <script src="recipe-variants.js?v=save-feedback-1"></script>
+    <script src="product-variants.js?v=kilogram-ui-20261230"></script>
+    <script src="recipe-variants.js?v=kilogram-ui-20261230"></script>
     <script src="custody.js?v=actions-15"></script>
     <script src="admin-filters.js?v=1"></script>
     <script src="admin-list-filters.js?v=catalog-reliability-20261121"></script>
-    <script src="admin.js?v=supply-edit-20261230"></script>
+    <script src="admin.js?v=kilogram-ui-20261230"></script>
     <script src="payroll.js?v=1"></script>
     <script src="pnl.js?v=1"></script>
     <script src="offline-review.js?v=1"></script>

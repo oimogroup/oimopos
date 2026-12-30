@@ -814,6 +814,7 @@ function getSales() {
 
 function ingredientById(id) { return ingredients.find((ingredient) => ingredient.id === id); }
 function componentGross(component) { return Math.max(0, Number(component.gross ?? component.net ?? 0)); }
+function storedComponentQuantity(component, quantity) { return catalogStoredQuantity(quantity,stockEntityById(component.ingredientId)?.unit || 'кг'); }
 function compositionState() { return {ingredients, preparations}; }
 function rawRecipeComponents(recipe) { return CatalogComposition.flatten(recipe, compositionState()); }
 function stockRecipeComponents(recipe) { return CatalogComposition.flatten(recipe, compositionState(), [], true); }
@@ -840,8 +841,8 @@ function catalogStockUnitCost(identity) {
   }
   return quantity>0?value/quantity:known.length?known.reduce((sum,value)=>sum+value,0)/known.length:Number(ingredientById(identity)?.averageCost||0);
 }
-function componentCost(component) { if (!componentSource(component)) return 0; return stockRecipeComponents({components:[component]}).reduce((sum,row)=>sum+row.gross/1000*catalogStockUnitCost(row.ingredientId),0); }
-function recipeCost(recipe) { return stockRecipeComponents(recipe).reduce((sum,row)=>sum+row.gross/1000*catalogStockUnitCost(row.ingredientId),0); }
+function componentCost(component) { if (!componentSource(component)) return 0; return stockRecipeComponents({components:[component]}).reduce((sum,row)=>sum+row.gross/1000*CatalogUnits.price(catalogStockUnitCost(row.ingredientId),stockEntityById(row.ingredientId)?.unit || 'кг'),0); }
+function recipeCost(recipe) { return stockRecipeComponents(recipe).reduce((sum,row)=>sum+row.gross/1000*CatalogUnits.price(catalogStockUnitCost(row.ingredientId),stockEntityById(row.ingredientId)?.unit || 'кг'),0); }
 function foodCost(recipe) { return recipe.price ? recipeCost(recipe) / recipe.price * 100 : 0; }
 function markup(recipe) { const cost = recipeCost(recipe); return cost ? (recipe.price - cost) / cost * 100 : 0; }
 function recipeStation(recipe) { return recipe.station || (recipe.category === "Салаты" ? "Холодный цех" : recipe.category === "Напитки" ? "Бар" : "Кухня"); }
@@ -866,7 +867,7 @@ function consumedQuantity(ingredientId) {
   return recipes.reduce((sum, recipe) => {
     const component = rawRecipeComponents(recipe).find((entry) => entry.ingredientId === ingredientId);
     const salesWithoutProduction = Math.max(0, soldQuantity(recipe.id) - producedQuantity(recipe.id));
-    return sum + (component ? componentGross(component) / 1000 * salesWithoutProduction : 0);
+    return sum + (component ? storedComponentQuantity(component,componentGross(component) / 1000 * salesWithoutProduction) : 0);
   }, 0);
 }
 
@@ -925,7 +926,12 @@ function inventoryById(id) { return logisticsState.inventories.find((inventory) 
 function logisticsItem(itemId) { return stockEntityById(itemId); }
 function branchStock(branchId, itemId) { return Number(logisticsState.branchStocks[branchId]?.[itemId] || 0); }
 function branchUnitCost(branchId, itemId) { return Number(logisticsState.branchCosts?.[branchId]?.[itemId] ?? stockEntityById(itemId)?.averageCost ?? 0); }
-function recipeCostForBranch(recipe, branchId) { return stockRecipeComponents(recipe).reduce((sum,row)=>sum+row.gross/1000*branchUnitCost(branchId,row.ingredientId),0); }
+function catalogDisplayUnit(unit) { return CatalogUnits.label(unit || 'кг'); }
+function catalogDisplayQuantity(value, unit) { return CatalogUnits.quantity(value, unit || 'кг'); }
+function catalogDisplayPrice(value, unit) { return CatalogUnits.price(value, unit || 'кг'); }
+function catalogStoredQuantity(value, unit) { return CatalogUnits.stockQuantity(value, unit || 'кг'); }
+function catalogStoredPrice(value, unit) { return CatalogUnits.stockPrice(value, unit || 'кг'); }
+function recipeCostForBranch(recipe, branchId) { return stockRecipeComponents(recipe).reduce((sum,row)=>sum+row.gross/1000*catalogDisplayPrice(branchUnitCost(branchId,row.ingredientId),stockEntityById(row.ingredientId)?.unit || 'кг'),0); }
 function requestItemQuantity(item, field = "requested") { return Number(item[field] ?? item.requested ?? 0); }
 function requestTotalQuantity(request, field = "requested") { return request.items.reduce((sum, item) => sum + requestItemQuantity(item, field), 0); }
 function requestStatusLabel(status) { return ({ submitted: "Подана", approved: "К комплектации", shipped: "В пути", received: "Принята" })[status] || status; }
@@ -1120,7 +1126,7 @@ function renderProductionRecord() {
     totalTransferred += transferred;
     totalServed += served;
     totalLeftover += leftover;
-    return `<tr><td><strong>${escapeHtml(recipe.name)}</strong><small>${recipeStation(recipe)}</small></td><td><strong>${decimal(planWeight, 2)} кг</strong></td><td>${planPortions} порц.</td><td>${recipe.yield} г</td><td><span class="production-value ${made ? "good" : "pending"}">${made ? `${decimal(made, 2)} кг` : "—"}</span></td><td><span class="production-value ${transferred ? "good" : "pending"}">${transferred ? `${decimal(transferred, 2)} кг` : "—"}</span></td><td>${served ? `<strong>${served} порц.</strong>` : "—"}</td><td>${leftover ? `<span class="production-leftover">${decimal(leftover, 2)} кг</span>` : "—"}</td><td><span class="operation-status ${statusClass}">${status}</span></td><td>${action}</td></tr>`;
+    return `<tr><td><strong>${escapeHtml(recipe.name)}</strong><small>${recipeStation(recipe)}</small></td><td><strong>${decimal(planWeight, 2)} кг</strong></td><td>${planPortions} порц.</td><td>${decimal(Number(recipe.yield || 0)/1000,3)} кг</td><td><span class="production-value ${made ? "good" : "pending"}">${made ? `${decimal(made, 2)} кг` : "—"}</span></td><td><span class="production-value ${transferred ? "good" : "pending"}">${transferred ? `${decimal(transferred, 2)} кг` : "—"}</span></td><td>${served ? `<strong>${served} порц.</strong>` : "—"}</td><td>${leftover ? `<span class="production-leftover">${decimal(leftover, 2)} кг</span>` : "—"}</td><td><span class="operation-status ${statusClass}">${status}</span></td><td>${action}</td></tr>`;
   }).join("");
 
   $("#productionPlanWeight").textContent = `${decimal(totalPlanWeight, 1)} кг`;
@@ -1227,9 +1233,10 @@ function openReceiving(requestId) {
   $("#receivingMeta").innerHTML = `<div><span>Отправитель</span><strong>Архивный маршрут</strong></div><div><span>Получатель</span><strong>${escapeHtml(branch?.name)}</strong></div><div><span>Отгружено</span><strong>${new Date(request.shippedAt).toLocaleString("ru-RU")}</strong></div>`;
   $("#receivingItemsEditor").innerHTML = `<div class="receiving-item-head"><span>Продукт</span><span>Отправлено</span><span>Фактически</span><span>Разница</span><span>Температура</span></div>${request.items.map((item) => {
     const entity = logisticsItem(item.itemId);
-    const shipped = requestItemQuantity(item, "shipped");
+    const shipped = catalogDisplayQuantity(requestItemQuantity(item, "shipped"), entity?.unit);
+    const unit = catalogDisplayUnit(entity?.unit || "ед.");
     const defaultTemperature = ["Мясо", "Молочные продукты"].includes(entity?.category) ? 4 : 18;
-    return `<div class="receiving-item-row" data-receiving-item="${item.itemId}" data-shipped="${shipped}"><div><strong>${escapeHtml(entity?.name || item.itemId)}</strong><small>${escapeHtml(entity?.category || "")}</small></div><span>${decimal(shipped, 3)} ${entity?.unit || "ед."}</span><input class="receiving-actual" type="number" min="0" step="0.001" value="${shipped}" /><strong class="receiving-row-variance">0</strong><div class="unit-input"><input class="receiving-temperature" type="number" step="0.1" value="${defaultTemperature}" /><b>°C</b></div></div>`;
+    return `<div class="receiving-item-row" data-receiving-item="${item.itemId}" data-shipped="${shipped}" data-unit="${escapeHtml(unit)}"><div><strong>${escapeHtml(entity?.name || item.itemId)}</strong><small>${escapeHtml(entity?.category || "")}</small></div><span>${decimal(shipped, 3)} ${escapeHtml(unit)}</span><input class="receiving-actual" type="number" min="0" step="0.001" value="${shipped}" /><strong class="receiving-row-variance">0 ${escapeHtml(unit)}</strong><div class="unit-input"><input class="receiving-temperature" type="number" step="0.1" value="${defaultTemperature}" /><b>°C</b></div></div>`;
   }).join("")}`;
   $("#receivingComment").value = "";
   updateReceivingVariance();
@@ -1237,20 +1244,22 @@ function openReceiving(requestId) {
 }
 
 function updateReceivingVariance() {
-  let totalVariance = 0;
+  const variances = new Map();
   let problems = 0;
   document.querySelectorAll(".receiving-item-row").forEach((row) => {
     const shipped = Number(row.dataset.shipped);
     const actual = Math.max(0, Number(row.querySelector(".receiving-actual").value || 0));
     const variance = actual - shipped;
+    const unit = row.dataset.unit || "ед.";
     const output = row.querySelector(".receiving-row-variance");
-    output.textContent = `${variance > 0 ? "+" : ""}${decimal(variance, 3)}`;
+    output.textContent = `${variance > 0 ? "+" : ""}${decimal(variance, 3)} ${unit}`;
     output.className = `receiving-row-variance ${variance ? "deficit-value" : "available-value"}`;
-    totalVariance += variance;
+    variances.set(unit, (variances.get(unit) || 0) + variance);
     if (Math.abs(variance) > .0001) problems += 1;
   });
-  $("#receivingVariance").textContent = `${totalVariance > 0 ? "+" : ""}${decimal(totalVariance, 3)} кг`;
-  $("#receivingVariance").className = totalVariance ? "deficit-value" : "available-value";
+  const nonzero = [...variances].filter(([, value]) => Math.abs(value) > .0001);
+  $("#receivingVariance").textContent = nonzero.map(([unit, value]) => `${value > 0 ? "+" : ""}${decimal(value, 3)} ${unit}`).join(" · ") || "0";
+  $("#receivingVariance").className = nonzero.length ? "deficit-value" : "available-value";
   $("#receivingProblemCount").textContent = problems;
 }
 
@@ -1264,8 +1273,9 @@ function saveReceiving() {
   let variance = 0;
   document.querySelectorAll(".receiving-item-row").forEach((row) => {
     const item = request.items.find((entry) => entry.itemId === row.dataset.receivingItem);
-    const shipped = Number(row.dataset.shipped);
-    const received = Math.max(0, Number(row.querySelector(".receiving-actual").value || 0));
+    const entity = logisticsItem(item.itemId);
+    const shipped = requestItemQuantity(item, "shipped");
+    const received = catalogStoredQuantity(Math.max(0, Number(row.querySelector(".receiving-actual").value || 0)), entity?.unit);
     const oldQuantity = branchStock(request.branchId, item.itemId);
     const oldCost = branchUnitCost(request.branchId, item.itemId);
     const incomingCost = logisticsItem(item.itemId)?.averageCost || oldCost;
@@ -1285,7 +1295,7 @@ function saveReceiving() {
   renderAll();
   switchView("inventory");
   switchStockTab("transfer");
-  showToast(`${request.transferNumber}: приёмка проведена${variance ? `, расхождение ${decimal(variance, 3)} кг` : " без расхождений"}`);
+  showToast(`${request.transferNumber}: приёмка проведена${variance ? ", есть расхождение" : " без расхождений"}`);
 }
 
 function openRequestForm() {
@@ -1363,7 +1373,7 @@ function openDirectOrderForm() {
   $("#directOrderComment").value = "";
   const supplier = supplierById($("#directOrderSupplier").value);
   const firstStockItem = [...ingredients, ...products][0];
-  directOrderDraftItems = firstStockItem ? [{ itemId: firstStockItem.id, quantity: 1, price: directSupplierPrice(supplier, branchId, firstStockItem.id) }] : [];
+  directOrderDraftItems = firstStockItem ? [{ itemId: firstStockItem.id, quantity: catalogStoredQuantity(1,firstStockItem.unit), price: directSupplierPrice(supplier, branchId, firstStockItem.id) }] : [];
   renderDirectOrderItemsEditor();
   updateDirectOrderCalculation();
   $("#directOrderModal").classList.remove("hidden");
@@ -1376,15 +1386,15 @@ function directOrderItemOptions(selectedId) {
 function syncDirectOrderDraft() {
   directOrderDraftItems = [...document.querySelectorAll(".direct-order-item-row")].map((row) => ({
     itemId: row.querySelector(".direct-order-item-product").value,
-    quantity: Math.max(0, Number(row.querySelector(".direct-order-item-quantity").value || 0)),
-    price: Math.max(0, Number(row.querySelector(".direct-order-item-price").value || 0))
+    quantity: catalogStoredQuantity(Math.max(0, Number(row.querySelector(".direct-order-item-quantity").value || 0)),logisticsItem(row.querySelector(".direct-order-item-product").value)?.unit),
+    price: catalogStoredPrice(Math.max(0, Number(row.querySelector(".direct-order-item-price").value || 0)),logisticsItem(row.querySelector(".direct-order-item-product").value)?.unit)
   }));
 }
 
 function renderDirectOrderItemsEditor() {
   $("#directOrderItemsEditor").innerHTML = `<div class="direct-order-item-head"><span>Продукт</span><span>Количество</span><span>Ед.</span><span>Ожидаемая цена</span><span>Сумма</span><span></span></div>${directOrderDraftItems.map((item, index) => {
     const entity = logisticsItem(item.itemId) || ingredients[0];
-    return `<div class="direct-order-item-row" data-direct-order-item-index="${index}"><select class="direct-order-item-product">${directOrderItemOptions(entity?.id)}</select><input class="direct-order-item-quantity" type="number" min="0.001" step="0.001" value="${item.quantity}" /><b>${entity?.unit || "ед."}</b><input class="direct-order-item-price" type="number" min="0.01" step="0.01" value="${item.price}" /><strong class="direct-order-item-total">${money(item.quantity * item.price)}</strong><button class="icon-button danger-button" data-remove-direct-order-item="${index}" type="button" aria-label="Удалить позицию">${uiIcon("close")}</button></div>`;
+    return `<div class="direct-order-item-row" data-direct-order-item-index="${index}"><select class="direct-order-item-product">${directOrderItemOptions(entity?.id)}</select><input class="direct-order-item-quantity" type="number" min="0.001" step="0.001" value="${catalogDisplayQuantity(item.quantity,entity?.unit)}" /><b>${escapeHtml(catalogDisplayUnit(entity?.unit || "ед."))}</b><input class="direct-order-item-price" type="number" min="0.01" step="0.01" value="${catalogDisplayPrice(item.price,entity?.unit)}" /><strong class="direct-order-item-total">${money(item.quantity * item.price)}</strong><button class="icon-button danger-button" data-remove-direct-order-item="${index}" type="button" aria-label="Удалить позицию">${uiIcon("close")}</button></div>`;
   }).join("")}`;
 }
 
@@ -1394,7 +1404,7 @@ function updateDirectOrderCalculation() {
     const entity = logisticsItem(row.querySelector(".direct-order-item-product").value);
     const quantity = Math.max(0, Number(row.querySelector(".direct-order-item-quantity").value || 0));
     const price = Math.max(0, Number(row.querySelector(".direct-order-item-price").value || 0));
-    row.querySelector("b").textContent = entity?.unit || "ед.";
+    row.querySelector("b").textContent = catalogDisplayUnit(entity?.unit || "ед.");
     row.querySelector(".direct-order-item-total").textContent = money(quantity * price);
     total += quantity * price;
   });
@@ -1478,7 +1488,7 @@ function directOrderShareText(order) {
   const branch = branchById(order.branchId);
   const lines = order.items.map((item, index) => {
     const entity = logisticsItem(item.itemId);
-    return `${index + 1}. ${entity?.name || item.itemId} — ${decimal(item.requested, 3)} ${entity?.unit || "ед."} × ${money(item.estimatedPrice)} = ${money(item.requested * item.estimatedPrice)}`;
+    return `${index + 1}. ${entity?.name || item.itemId} — ${decimal(catalogDisplayQuantity(item.requested,entity?.unit), 3)} ${catalogDisplayUnit(entity?.unit || "ед.")} × ${money(catalogDisplayPrice(item.estimatedPrice,entity?.unit))} = ${money(item.requested * item.estimatedPrice)}`;
   });
   return [
     `ЗАКАЗ ПОСТАВЩИКУ ${order.number}`,
@@ -1499,7 +1509,7 @@ function buildDirectOrderPrintHtml(order) {
   const branch = branchById(order.branchId);
   const rows = order.items.map((item, index) => {
     const entity = logisticsItem(item.itemId);
-    return `<tr><td>${index + 1}</td><td><strong>${escapeHtml(entity?.name || item.itemId)}</strong></td><td>${escapeHtml(entity?.unit || "ед.")}</td><td>${decimal(item.requested, 3)}</td><td>${money(item.estimatedPrice)}</td><td><strong>${money(item.requested * item.estimatedPrice)}</strong></td></tr>`;
+    return `<tr><td>${index + 1}</td><td><strong>${escapeHtml(entity?.name || item.itemId)}</strong></td><td>${escapeHtml(catalogDisplayUnit(entity?.unit || "ед."))}</td><td>${decimal(catalogDisplayQuantity(item.requested,entity?.unit), 3)}</td><td>${money(catalogDisplayPrice(item.estimatedPrice,entity?.unit))}</td><td><strong>${money(item.requested * item.estimatedPrice)}</strong></td></tr>`;
   }).join("");
   const supplierContacts = [supplier.contact, supplier.phone, supplier.email].filter(Boolean).map(escapeHtml).join(" · ") || "Не указаны";
   return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>${escapeHtml(order.number)} — заказ поставщику</title><style>
@@ -1539,7 +1549,7 @@ function openDirectOrderSend(orderId) {
   $("#directSendDocumentTotal").textContent = money(order.total || 0);
   $("#directSendLines").innerHTML = '<div class="direct-send-line direct-send-line-head"><i>№</i><span>Продукт</span><span>Кол-во</span><span>Цена</span><b>Сумма</b></div>' + order.items.map((item, index) => {
     const entity = logisticsItem(item.itemId);
-    return `<div class="direct-send-line"><i>${index + 1}</i><strong>${escapeHtml(entity?.name || item.itemId)}</strong><span>${decimal(item.requested, 3)} ${entity?.unit || "ед."}</span><span>${money(item.estimatedPrice)}</span><b>${money(item.requested * item.estimatedPrice)}</b></div>`;
+    return `<div class="direct-send-line"><i>${index + 1}</i><strong>${escapeHtml(entity?.name || item.itemId)}</strong><span>${decimal(catalogDisplayQuantity(item.requested,entity?.unit), 3)} ${escapeHtml(catalogDisplayUnit(entity?.unit || "ед."))}</span><span>${money(catalogDisplayPrice(item.estimatedPrice,entity?.unit))}</span><b>${money(item.requested * item.estimatedPrice)}</b></div>`;
   }).join("");
   const whatsappInput = document.querySelector('input[name="directSendChannel"][value="whatsapp"]');
   const emailInput = document.querySelector('input[name="directSendChannel"][value="email"]');
@@ -1614,7 +1624,7 @@ function openDirectReceiving(orderId) {
   $("#directReceivingComment").value = "";
   $("#directReceivingItemsEditor").innerHTML = `<div class="direct-receiving-item-head"><span>Продукт</span><span>Заказано</span><span>Фактически</span><span>Цена</span><span>Температура</span><span>Сумма</span></div>${order.items.map((item) => {
     const entity = logisticsItem(item.itemId);
-    return `<div class="direct-receiving-item-row" data-direct-receiving-item="${item.itemId}" data-requested="${item.requested}"><div><strong>${escapeHtml(entity?.name || item.itemId)}</strong><small>${escapeHtml(entity?.category || "")}</small></div><span>${decimal(item.requested, 3)} ${entity?.unit || "ед."}</span><input class="direct-receiving-actual" type="number" min="0" step="0.001" value="${item.requested}" /><input class="direct-receiving-price" type="number" min="0.01" step="0.01" value="${item.estimatedPrice}" /><div class="unit-input"><input class="direct-receiving-temperature" type="number" step="0.1" value="${["Мясо", "Молочные продукты"].includes(entity?.category) ? 4 : 18}" /><b>°C</b></div><strong class="direct-receiving-line-total">${money(item.requested * item.estimatedPrice)}</strong></div>`;
+    return `<div class="direct-receiving-item-row" data-direct-receiving-item="${item.itemId}" data-requested="${catalogDisplayQuantity(item.requested,entity?.unit)}"><div><strong>${escapeHtml(entity?.name || item.itemId)}</strong><small>${escapeHtml(entity?.category || "")}</small></div><span>${decimal(catalogDisplayQuantity(item.requested,entity?.unit), 3)} ${escapeHtml(catalogDisplayUnit(entity?.unit || "ед."))}</span><input class="direct-receiving-actual" type="number" min="0" step="0.001" value="${catalogDisplayQuantity(item.requested,entity?.unit)}" /><input class="direct-receiving-price" type="number" min="0.01" step="0.01" value="${catalogDisplayPrice(item.estimatedPrice,entity?.unit)}" /><div class="unit-input"><input class="direct-receiving-temperature" type="number" step="0.1" value="${["Мясо", "Молочные продукты"].includes(entity?.category) ? 4 : 18}" /><b>°C</b></div><strong class="direct-receiving-line-total">${money(item.requested * item.estimatedPrice)}</strong></div>`;
   }).join("")}`;
   updateDirectReceivingCalculation();
   $("#directReceivingModal").classList.remove("hidden");
@@ -1661,8 +1671,8 @@ async function saveDirectReceiving() {
       comment: $("#directReceivingComment").value.trim(),
       items: receivingRows.map((row) => ({
         itemId: row.dataset.directReceivingItem,
-        received: Number(row.querySelector(".direct-receiving-actual").value || 0),
-        receivedPrice: Number(row.querySelector(".direct-receiving-price").value || 0),
+        received: catalogStoredQuantity(Number(row.querySelector(".direct-receiving-actual").value || 0),logisticsItem(row.dataset.directReceivingItem)?.unit),
+        receivedPrice: catalogStoredPrice(Number(row.querySelector(".direct-receiving-price").value || 0),logisticsItem(row.dataset.directReceivingItem)?.unit),
         temperature: Number(row.querySelector(".direct-receiving-temperature").value || 0),
       })),
     });
@@ -1678,8 +1688,9 @@ async function saveDirectReceiving() {
   let acceptedPositions = 0;
   receivingRows.forEach((row) => {
     const item = order.items.find((entry) => entry.itemId === row.dataset.directReceivingItem);
-    const actual = Math.max(0, Number(row.querySelector(".direct-receiving-actual").value || 0));
-    const price = Math.max(0, Number(row.querySelector(".direct-receiving-price").value || 0));
+    const entity = logisticsItem(item.itemId);
+    const actual = catalogStoredQuantity(Math.max(0, Number(row.querySelector(".direct-receiving-actual").value || 0)),entity?.unit);
+    const price = catalogStoredPrice(Math.max(0, Number(row.querySelector(".direct-receiving-price").value || 0)),entity?.unit);
     const oldQuantity = branchStock(branchId, item.itemId);
     const oldCost = branchUnitCost(branchId, item.itemId);
     item.received = actual;
@@ -1718,22 +1729,23 @@ function pointTransferSources(destinationBranchId) {
 
 function pointTransferItemOptions(selectedId, sourceBranchId) {
   const entities = allStockSources();
-  const option = (entity) => `<option value="${entity.id}" ${entity.id === selectedId ? "selected" : ""}>${escapeHtml(entity.name)}${serverMode ? "" : ` · ${decimal(branchStock(sourceBranchId, entity.id), 3)} ${entity.unit}`}</option>`;
+  const option = (entity) => `<option value="${entity.id}" ${entity.id === selectedId ? "selected" : ""}>${escapeHtml(entity.name)}${serverMode ? "" : ` · ${decimal(catalogDisplayQuantity(branchStock(sourceBranchId, entity.id),entity.unit), 3)} ${escapeHtml(catalogDisplayUnit(entity.unit))}`}</option>`;
   return `<optgroup label="Ингредиенты">${ingredients.map(option).join("")}</optgroup><optgroup label="Готовые товары">${products.map(option).join("")}</optgroup><optgroup label="Произведённые п/ф">${producedStockSources().map(option).join("")}</optgroup>`;
 }
 
 function syncPointTransferDraft() {
-  pointTransferDraftItems = [...document.querySelectorAll(".point-transfer-item-row")].map((row) => ({
-    itemId: row.querySelector(".point-transfer-item-product").value,
-    quantity: Math.max(0, Number(row.querySelector(".point-transfer-item-quantity").value || 0))
-  }));
+  pointTransferDraftItems = [...document.querySelectorAll(".point-transfer-item-row")].map((row) => {
+    const itemId = row.querySelector(".point-transfer-item-product").value;
+    const unit = logisticsItem(itemId)?.unit || 'шт';
+    return {itemId,quantity:catalogStoredQuantity(Math.max(0, Number(row.querySelector(".point-transfer-item-quantity").value || 0)),unit)};
+  });
 }
 
 function renderPointTransferItemsEditor() {
   const sourceBranchId = $("#pointTransferSource").value;
   $("#pointTransferItemsEditor").innerHTML = `<div class="point-transfer-item-head"><span>Продукт</span><span>Запросить</span><span>Ед.</span><span></span></div>${pointTransferDraftItems.map((item, index) => {
     const entity = logisticsItem(item.itemId) || ingredients[0] || products[0];
-    return `<div class="point-transfer-item-row" data-point-transfer-item="${index}"><select class="point-transfer-item-product">${pointTransferItemOptions(entity?.id, sourceBranchId)}</select><input class="point-transfer-item-quantity" type="number" min="0.001" step="0.001" value="${item.quantity}" /><b>${entity?.unit || "ед."}</b><button class="icon-button danger-button" data-remove-point-transfer-item="${index}" type="button" aria-label="Удалить позицию">${uiIcon("close")}</button></div>`;
+    return `<div class="point-transfer-item-row" data-point-transfer-item="${index}"><select class="point-transfer-item-product">${pointTransferItemOptions(entity?.id, sourceBranchId)}</select><input class="point-transfer-item-quantity" type="number" min="0.001" step="0.001" value="${catalogDisplayQuantity(item.quantity,entity?.unit||'шт')}" /><b>${escapeHtml(catalogDisplayUnit(entity?.unit || "ед."))}</b><button class="icon-button danger-button" data-remove-point-transfer-item="${index}" type="button" aria-label="Удалить позицию">${uiIcon("close")}</button></div>`;
   }).join("")}`;
 }
 
@@ -1742,7 +1754,7 @@ function updatePointTransferCalculation() {
   document.querySelectorAll(".point-transfer-item-row").forEach((row) => {
     const entity = logisticsItem(row.querySelector(".point-transfer-item-product").value);
     const requested = Math.max(0, Number(row.querySelector(".point-transfer-item-quantity").value || 0));
-    row.querySelector("b").textContent = entity?.unit || "ед.";
+    row.querySelector("b").textContent = catalogDisplayUnit(entity?.unit || "ед.");
     quantity += requested;
   });
   $("#pointTransferPositionsCount").textContent = document.querySelectorAll(".point-transfer-item-row").length;
@@ -1764,7 +1776,7 @@ function openPointTransferForm() {
   $("#pointTransferComment").value = "";
   const sourceBranchId = $("#pointTransferSource").value;
   const firstEntity = serverMode ? ingredients[0] || products[0] : [...ingredients, ...products].find((entity) => branchStock(sourceBranchId, entity.id) > 0) || ingredients[0] || products[0];
-  pointTransferDraftItems = firstEntity ? [{ itemId: firstEntity.id, quantity: 1 }] : [];
+  pointTransferDraftItems = firstEntity ? [{ itemId: firstEntity.id, quantity: catalogStoredQuantity(1,firstEntity.unit||'шт') }] : [];
   renderPointTransferItemsEditor();
   updatePointTransferCalculation();
   $("#pointTransferModal").classList.remove("hidden");
@@ -1903,7 +1915,8 @@ function openPointTransferReceiving(transferId) {
   $("#pointTransferReceivingComment").value = "";
   $("#pointTransferReceivingItems").innerHTML = `<div class="point-transfer-receiving-head"><span>Продукт</span><span>Отгружено</span><span>Фактически</span><span>Ед.</span><span>Разница</span></div>${transfer.items.filter((item) => Number(item.shipped || 0) > 0).map((item) => {
     const entity = logisticsItem(item.itemId);
-    return `<div class="point-transfer-receiving-row" data-point-transfer-receiving-item="${item.itemId}" data-shipped="${item.shipped}"><div><strong>${escapeHtml(entity?.name || item.itemId)}</strong><small>${money(item.unitCost || 0)} / ${entity?.unit || "ед."}</small></div><span>${decimal(item.shipped, 3)}</span><input class="point-transfer-receiving-actual" type="number" min="0" max="${item.shipped}" step="0.001" value="${item.shipped}" /><b>${entity?.unit || "ед."}</b><strong class="point-transfer-row-variance available-value">0</strong></div>`;
+    const unit=entity?.unit||'шт', factor=CatalogUnits.factor(unit);
+    return `<div class="point-transfer-receiving-row" data-point-transfer-receiving-item="${item.itemId}" data-shipped="${item.shipped}" data-quantity-scale="${factor}"><div><strong>${escapeHtml(entity?.name || item.itemId)}</strong><small>${money(catalogDisplayPrice(item.unitCost || 0,unit))} / ${escapeHtml(catalogDisplayUnit(unit))}</small></div><span>${decimal(catalogDisplayQuantity(item.shipped,unit),3)}</span><input class="point-transfer-receiving-actual" type="number" min="0" max="${catalogDisplayQuantity(item.shipped,unit)}" step="0.001" value="${catalogDisplayQuantity(item.shipped,unit)}" /><b>${escapeHtml(catalogDisplayUnit(unit))}</b><strong class="point-transfer-row-variance available-value">0</strong></div>`;
   }).join("")}`;
   updatePointTransferReceivingCalculation();
   $("#pointTransferReceivingModal").classList.remove("hidden");
@@ -1913,7 +1926,7 @@ function updatePointTransferReceivingCalculation() {
   let acceptedPositions = 0;
   let variance = 0;
   document.querySelectorAll(".point-transfer-receiving-row").forEach((row) => {
-    const shipped = Number(row.dataset.shipped || 0);
+    const shipped = Number(row.dataset.shipped || 0)*Number(row.dataset.quantityScale||1);
     const actual = Math.max(0, Number(row.querySelector(".point-transfer-receiving-actual").value || 0));
     const difference = actual - shipped;
     if (actual > 0) acceptedPositions += 1;
@@ -1932,7 +1945,7 @@ async function savePointTransferReceiving() {
   if (!transfer || transfer.status !== "shipped") return;
   if (!testMode && (currentRole !== "branch" || currentSession.branchId !== transfer.destinationBranchId)) return;
   const rows = [...document.querySelectorAll(".point-transfer-receiving-row")];
-  if (rows.some((row) => Number(row.querySelector(".point-transfer-receiving-actual").value || 0) > Number(row.dataset.shipped || 0) + .0001)) { showToast("Принятое количество не может быть больше отгруженного"); return; }
+  if (rows.some((row) => Number(row.querySelector(".point-transfer-receiving-actual").value || 0) > Number(row.dataset.shipped || 0)*Number(row.dataset.quantityScale||1) + .0001)) { showToast("Принятое количество не может быть больше отгруженного"); return; }
   if (!rows.some((row) => Number(row.querySelector(".point-transfer-receiving-actual").value || 0) > 0)) { showToast("Укажите фактически принятое количество"); return; }
   if (serverMode) {
     const response = await runServerAction("transfer.receive", {
@@ -1940,7 +1953,7 @@ async function savePointTransferReceiving() {
       comment: $("#pointTransferReceivingComment").value.trim(),
       items: rows.map((row) => ({
         itemId: row.dataset.pointTransferReceivingItem,
-        received: Math.max(0, Number(row.querySelector(".point-transfer-receiving-actual").value || 0))
+        received: catalogStoredQuantity(Math.max(0, Number(row.querySelector(".point-transfer-receiving-actual").value || 0)),logisticsItem(row.dataset.pointTransferReceivingItem)?.unit||'шт')
       }))
     });
     if (!response) return;
@@ -1960,7 +1973,7 @@ async function savePointTransferReceiving() {
   rows.forEach((row) => {
     const item = transfer.items.find((entry) => entry.itemId === row.dataset.pointTransferReceivingItem);
     const shipped = Number(item.shipped || 0);
-    const actual = Math.max(0, Number(row.querySelector(".point-transfer-receiving-actual").value || 0));
+    const actual = catalogStoredQuantity(Math.max(0, Number(row.querySelector(".point-transfer-receiving-actual").value || 0)),logisticsItem(item.itemId)?.unit||'шт');
     const incomingCost = Number(item.unitCost || 0);
     const oldQuantity = branchStock(branchId, item.itemId);
     const oldCost = branchUnitCost(branchId, item.itemId);
@@ -1992,7 +2005,7 @@ function openBatchForm(recipeId = null, branchId = null) {
   if (branchId) $("#batchBranch").value = branchId;
   else if ($("#productionBranchSelect")?.value) $("#batchBranch").value = $("#productionBranchSelect").value;
   if (!ensureBranchStockUnlocked($("#batchBranch").value)) return;
-  $("#batchRecipe").innerHTML = recipes.map((recipe) => `<option value="${recipe.id}">${escapeHtml(recipe.name)} · выход ${recipe.yield} г</option>`).join("");
+  $("#batchRecipe").innerHTML = recipes.map((recipe) => `<option value="${recipe.id}">${escapeHtml(recipe.name)} · выход ${decimal(Number(recipe.yield || 0)/1000,3)} кг</option>`).join("");
   if (recipeId) $("#batchRecipe").value = String(recipeId);
   const recipe = recipes.find((entry) => Number(entry.id) === Number($("#batchRecipe").value)) || recipes[0];
   const suggestedPortions = recipe ? plannedRecipePortions(recipe, $("#batchBranch").value) : 0;
@@ -2011,9 +2024,11 @@ function updateBatchCalculation() {
   $("#batchCost").textContent = money(recipeCostForBranch(recipe, branchId) * equivalent);
   $("#batchRequirements").innerHTML = stockRecipeComponents(recipe).map((component) => {
     const entity = logisticsItem(component.ingredientId);
-    const required = componentGross(component) / 1000 * equivalent;
+    const required = storedComponentQuantity(component,componentGross(component) / 1000 * equivalent);
     const available = branchStock(branchId, component.ingredientId);
-    return `<div><span>${escapeHtml(entity?.name || component.ingredientId)}</span><b class="${required > available + .0001 ? "low" : ""}">${decimal(required, 3)} ${entity?.unit || "ед."} <small>из ${decimal(available, 3)}</small></b></div>`;
+    const shownRequired = catalogDisplayQuantity(required,entity?.unit || 'кг');
+    const shownAvailable = catalogDisplayQuantity(available,entity?.unit || 'кг');
+    return `<div><span>${escapeHtml(entity?.name || component.ingredientId)}</span><b class="${required > available + .0001 ? "low" : ""}">${decimal(shownRequired, 3)} ${escapeHtml(catalogDisplayUnit(entity?.unit || "ед."))} <small>из ${decimal(shownAvailable, 3)}</small></b></div>`;
   }).join("");
 }
 
@@ -2026,7 +2041,9 @@ async function saveBatch() {
   if (!recipe || !weight) return;
   if (!ensureBranchStockUnlocked(branchId)) return;
   const equivalent = weight * 1000 / recipe.yield;
-  const shortage = stockRecipeComponents(recipe).find((component) => componentGross(component) / 1000 * equivalent > branchStock(branchId, component.ingredientId) + .0001);
+  const shortage = stockRecipeComponents(recipe).find((component) => {
+    return storedComponentQuantity(component,componentGross(component) / 1000 * equivalent) > branchStock(branchId, component.ingredientId) + .0001;
+  });
   if (shortage) { showToast(`На точке недостаточно «${logisticsItem(shortage.ingredientId)?.name || "сырья"}»`); return; }
   if (serverMode) {
     $("#saveBatchButton").disabled = true;
@@ -2041,7 +2058,7 @@ async function saveBatch() {
     return;
   }
   stockRecipeComponents(recipe).forEach((component) => {
-    const required = componentGross(component) / 1000 * equivalent;
+    const required = storedComponentQuantity(component,componentGross(component) / 1000 * equivalent);
     logisticsState.branchStocks[branchId][component.ingredientId] = Math.max(0, branchStock(branchId, component.ingredientId) - required);
   });
   const number = nextDocumentNumber("АП", logisticsState.batches);
@@ -2070,8 +2087,8 @@ async function openServingTransfer(batchId) {
   const recipe = recipes.find((entry) => Number(entry.id) === Number(batch.recipeId));
   const remaining = Math.max(0, (batch.kitchenAvailableWeight != null ? Number(batch.kitchenAvailableWeight) : Number(batch.actualWeight) - Number(batch.transferredWeight || 0)));
   $("#servingTransferTitle").textContent = `${recipe?.name || "Блюдо"} · ${batch.number}`;
-  $("#servingTransferWeight").value = Number((remaining*1000).toFixed(3));
-  $("#servingTransferWeight").max = remaining*1000;
+  $("#servingTransferWeight").value = Number(remaining.toFixed(3));
+  $("#servingTransferWeight").max = remaining;
   $("#servingTransferTemperature").value = recipe?.category === "Салаты" ? 7 : 65;
   $("#servingLine").value = recipe?.category === "Салаты" ? "Холодная витрина · салаты" : recipe?.category === "Первые" ? "Линия №2 · супы" : "Линия №1 · горячие блюда";
   updateServingTransferCalculation();
@@ -2081,7 +2098,7 @@ async function openServingTransfer(batchId) {
 function updateServingTransferCalculation() {
   const batch = logisticsBatchById(currentServingBatchId);
   const recipe = recipes.find((entry) => Number(entry.id) === Number(batch?.recipeId));
-  const weight = Math.max(0, Number($("#servingTransferWeight").value || 0)/1000);
+  const weight = Math.max(0, Number($("#servingTransferWeight").value || 0));
   $("#servingTransferPortions").textContent = `${recipe ? Math.floor(weight * 1000 / recipe.yield) : 0} порций`;
 }
 
@@ -2089,9 +2106,9 @@ async function saveServingTransfer() {
   const batch = logisticsBatchById(currentServingBatchId);
   if (!batch) return;
   const remaining = Math.max(0, (batch.kitchenAvailableWeight != null ? Number(batch.kitchenAvailableWeight) : Number(batch.actualWeight) - Number(batch.transferredWeight || 0)));
-  const weight = Number($("#servingTransferWeight").value)/1000;
-  if(!Number.isFinite(weight)||weight<=0){showToast('Укажите вес передачи больше нуля в граммах');return;}
-  if(weight>remaining+1e-9){showToast(`Недостаточно готового блюда: доступно ${decimal(remaining*1000,3)} г. Исправьте вес передачи.`);return;}
+  const weight = Number($("#servingTransferWeight").value);
+  if(!Number.isFinite(weight)||weight<=0){showToast('Укажите вес передачи больше нуля в килограммах');return;}
+  if(weight>remaining+1e-9){showToast(`Недостаточно готового блюда: доступно ${decimal(remaining,3)} кг. Исправьте вес передачи.`);return;}
   if (serverMode) {
     const response = await runServerAction("batch.transfer", {
       id: batch.id,
@@ -2105,7 +2122,7 @@ async function saveServingTransfer() {
     $("#servingTransferModal").classList.add("hidden");
     switchView("logistics");
     switchProductionTab("record");
-    showToast(`${batch.number}: отправлено на приёмку ${decimal(weight*1000, 3)} г`);
+    showToast(`${batch.number}: отправлено на приёмку ${decimal(weight, 3)} кг`);
     return;
   }
   batch.transferredWeight = Number(batch.transferredWeight || 0) + weight;
@@ -2119,7 +2136,7 @@ async function saveServingTransfer() {
   renderAll();
   switchView("logistics");
   switchProductionTab("record");
-  showToast(`${batch.number}: на раздачу передано ${decimal(weight*1000, 3)} г`);
+  showToast(`${batch.number}: на раздачу передано ${decimal(weight, 3)} кг`);
 }
 
 function openServingClose(batchId) {
@@ -2222,7 +2239,14 @@ function analyticsUnit(value, fallback = "шт") {
 function saleLineUnit(line) {
   const recipe = recipes.find((item) => String(item.id) === String(line.id));
   const product = products.find((item) => String(item.id) === String(line.id));
-  return analyticsUnit(line.unit, recipe ? "порция" : product?.unit || "шт");
+  return catalogDisplayUnit(analyticsUnit(line.unit, recipe ? "порция" : product?.unit || "шт"));
+}
+
+function saleLineQuantity(line) {
+  const recipe = recipes.find((item) => String(item.id) === String(line.id));
+  const product = products.find((item) => String(item.id) === String(line.id));
+  const unit = analyticsUnit(line.unit, recipe ? "порция" : product?.unit || "шт");
+  return catalogDisplayQuantity(Number(line.quantity || 0), unit);
 }
 
 function saleLineRevenue(line, fallbackPrice = 0) {
@@ -2238,7 +2262,7 @@ function salesMetrics(sales) {
   const quantities = new Map();
   sales.forEach((sale) => (sale.items || []).forEach((item) => {
     const unit = saleLineUnit(item);
-    quantities.set(unit, (quantities.get(unit) || 0) + Number(item.quantity || 0));
+    quantities.set(unit, (quantities.get(unit) || 0) + saleLineQuantity(item));
   }));
   return { revenue, cost, profit: revenue - cost, receipts: receipts.length,
     refunds: sales.filter((sale) => sale._reportRefund).length,
@@ -2298,16 +2322,17 @@ function itemAnalyticsRows(sales, includeEmpty = false) {
     const item = recipe || product;
     if (!item) return;
     const catalogKey = `${recipe ? "recipe" : "product"}:${item.id}`;
-    const unit = analyticsUnit(line.unit, recipe ? "порция" : item.unit || "шт");
+    const sourceUnit = analyticsUnit(line.unit, recipe ? "порция" : item.unit || "шт");
+    const unit = catalogDisplayUnit(sourceUnit);
     const key = `${catalogKey}:${unit}`;
     if (!rows.has(key)) rows.set(key, { item: { ...item, itemType: recipe ? "recipe" : "product", catalogKey: key }, unit, quantity: 0, revenue: 0, cost: 0, profit: 0 });
     soldCatalogKeys.add(catalogKey);
     const row = rows.get(key);
-    const quantity = Number(line.quantity || 0);
+    const quantity = catalogDisplayQuantity(Number(line.quantity || 0), sourceUnit);
     const revenue = saleLineRevenue(line, item.price || 0);
     row.quantity += quantity;
     row.revenue += revenue;
-    row.cost += saleUnitCost(sale, line) * quantity;
+    row.cost += saleUnitCost(sale, line) * Number(line.quantity || 0);
     row.profit = row.revenue - row.cost;
   }));
   if (includeEmpty) catalog.forEach((item) => {
@@ -3131,7 +3156,8 @@ function stoppedBadge(isActive) {
 }
 
 function inlineCatalogPrice(kind, item) {
-  return `<button class="catalog-inline-price" data-inline-catalog-price="${kind}" data-inline-catalog-id="${escapeHtml(String(item.id))}" data-inline-catalog-name="${escapeHtml(item.name)}" data-inline-catalog-price-value="${Number(item.price || 0)}" type="button" aria-label="Изменить цену продажи: ${escapeHtml(item.name)}" title="Нажмите, чтобы изменить цену">${money(item.price)}</button>`;
+  const displayPrice = kind === 'product' ? catalogDisplayPrice(item.price || 0, item.unit || 'шт') : Number(item.price || 0);
+  return `<button class="catalog-inline-price" data-inline-catalog-price="${kind}" data-inline-catalog-id="${escapeHtml(String(item.id))}" data-inline-catalog-name="${escapeHtml(item.name)}" data-inline-catalog-price-value="${Number(item.price || 0)}" type="button" aria-label="Изменить цену продажи: ${escapeHtml(item.name)}" title="Нажмите, чтобы изменить цену">${money(displayPrice)}</button>`;
 }
 
 async function saveInlineCatalogPrice(kind, id, price) {
@@ -3177,7 +3203,10 @@ async function saveInlineCatalogPrice(kind, id, price) {
 
 function beginInlineCatalogPriceEdit(button) {
   const { inlineCatalogPrice: kind, inlineCatalogId: id, inlineCatalogName: name } = button.dataset;
-  const originalPrice = Number(button.dataset.inlineCatalogPriceValue);
+  const storedOriginalPrice = Number(button.dataset.inlineCatalogPriceValue);
+  const product = kind === 'product' ? productById(id) : null;
+  const unit = product?.unit || 'шт';
+  const originalPrice = kind === 'product' ? catalogDisplayPrice(storedOriginalPrice, unit) : storedOriginalPrice;
   const cell = button.closest("td");
   const input = document.createElement("input");
   input.className = "catalog-inline-price-input";
@@ -3205,9 +3234,10 @@ function beginInlineCatalogPriceEdit(button) {
       rerender();
       return;
     }
-    const price = Math.round(entered * 100) / 100;
+    const displayPrice = Math.round(entered * 100) / 100;
+    const price = kind === 'product' ? catalogStoredPrice(displayPrice, unit) : displayPrice;
     finished = true;
-    if (price === originalPrice) {
+    if (Math.abs(price - storedOriginalPrice) < 1e-12) {
       rerender();
       return;
     }
@@ -3297,10 +3327,13 @@ function renderProducts() {
     const priceVariants = saleVariants.length ? saleVariants : variants;
     const stoppedVariants = products.filter(item=>String(item.parentId)===String(product.id)&&item.is_active===false);
     const stoppedDetails = stoppedVariants.length ? `<details class="catalog-stopped-variants"><summary>Остановлены: ${stoppedVariants.length}</summary><ul>${stoppedVariants.map(item=>`<li>${escapeHtml(item.variantName || item.name)} · стоп-продажа</li>`).join('')}</ul></details>` : '';
-    const priceLabel = variants.length ? `от ${money(Math.min(...priceVariants.map(item => item.price)))}` : inlineCatalogPrice("product", product);
     const stockTotal = variants.length ? saleVariants.reduce((sum,item) => sum + branchStock(branchId, item.id), 0) : branchStock(branchId, product.id);
     const variantCount = variants.length;
-    return `<tr class="${product.is_active === false ? 'catalog-stopped' : ''}"><td><div class="dish-cell"><span class="dish-color" style="background:${escapeHtml(product.color || "#5b8fbd")}">${product.image ? `<img src="${escapeHtml(product.image)}" alt="" />` : escapeHtml(product.name.slice(0, 1))}</span><div><strong>${escapeHtml(product.groupName || product.name)}</strong>${stoppedBadge(product.is_active)}<small>${product.variantName ? `${variantCount} модификаций` : "Готовый товар · без рецепта"}</small>${stoppedDetails}</div></div></td><td>${product.category}</td><td>${variants.length ? "По модификациям" : escapeHtml(product.barcode || "—")}</td><td>${variants.length ? "По модификациям" : money(unitCost)}</td><td><strong>${priceLabel}</strong></td><td><span class="margin-value">${variants.length ? "—" : `${decimal(productMarkup)}%`}</span></td><td>${decimal(stockTotal, 3)} ${product.unit}</td><td class="catalog-actions-cell"><div class="catalog-row-actions"><button class="poster-action secondary-action" data-product-edit="${product.id}" type="button">Изменить</button>${catalogRowMenu('product', product.id, product.groupName || product.name, 'Удалить товар', product.is_active)}</div></td></tr>`;
+    const displayUnit = catalogDisplayUnit(product.unit);
+    const displayStock = catalogDisplayQuantity(stockTotal, product.unit);
+    const displayCost = catalogDisplayPrice(unitCost, product.unit);
+    const displayPriceLabel = variants.length ? `от ${money(Math.min(...priceVariants.map(item=>catalogDisplayPrice(item.price,item.unit))) )}` : inlineCatalogPrice("product", product);
+    return `<tr class="${product.is_active === false ? 'catalog-stopped' : ''}"><td><div class="dish-cell"><span class="dish-color" style="background:${escapeHtml(product.color || "#5b8fbd")}">${product.image ? `<img src="${escapeHtml(product.image)}" alt="" />` : escapeHtml(product.name.slice(0, 1))}</span><div><strong>${escapeHtml(product.groupName || product.name)}</strong>${stoppedBadge(product.is_active)}<small>${product.variantName ? `${variantCount} модификаций` : "Готовый товар · без рецепта"}</small>${stoppedDetails}</div></div></td><td>${product.category}</td><td>${variants.length ? "По модификациям" : escapeHtml(product.barcode || "—")}</td><td>${variants.length ? "По модификациям" : money(displayCost)}</td><td><strong>${displayPriceLabel}</strong></td><td><span class="margin-value">${variants.length ? "—" : `${decimal(productMarkup)}%`}</span></td><td>${decimal(displayStock, 3)} ${escapeHtml(displayUnit)}</td><td class="catalog-actions-cell"><div class="catalog-row-actions"><button class="poster-action secondary-action" data-product-edit="${product.id}" type="button">Изменить</button>${catalogRowMenu('product', product.id, product.groupName || product.name, 'Удалить товар', product.is_active)}</div></td></tr>`;
   }).join("");
   listResult("product-list", visible.length, products.filter(row=>!row.parentId).length);
 }
@@ -3328,7 +3361,7 @@ function preparationRecipeLinks(preparation) {
 
 function preparationCost(preparation) {
   if (!preparation?.components?.length) return Number(preparation?.cost || 0);
-  return stockRecipeComponents(preparation).reduce((sum,row)=>sum+row.gross/1000*catalogStockUnitCost(row.ingredientId),0);
+  return stockRecipeComponents(preparation).reduce((sum,row)=>sum+row.gross/1000*catalogDisplayPrice(catalogStockUnitCost(row.ingredientId),stockEntityById(row.ingredientId)?.unit || 'кг'),0);
 }
 
 function filteredPreparations() {
@@ -3666,7 +3699,8 @@ function renderStock(scope = stockDisplayScope) {
     const movement = networkMode ? "Суммарно по сети" : entity.itemType === "preparation" ? "Произведённый полуфабрикат" : isProductEntity(entity) ? "Готовый товар точки" : "Сырьё кухни точки";
     const status = critical ? "Критично" : low ? "Заказать" : "В норме";
     const unitCost = costFor(entity);
-    return `<tr><td><span class="stock-name">${escapeHtml(entity.name)}</span><small>${movement}</small></td><td>${escapeHtml(entity.category)}</td><td><span class="stock-value ${low ? "low" : ""}">${decimal(available, 3)} ${entity.unit}</span></td><td>${money(unitCost)} / ${entity.unit}</td><td><strong>${money(available * unitCost)}</strong></td><td>${decimal(limit, 3)} ${entity.unit}</td><td><span class="status-badge ${critical ? "bad" : low ? "warn" : "good"}">${status}</span></td></tr>`;
+    const displayUnit = catalogDisplayUnit(entity.unit);
+    return `<tr><td><span class="stock-name">${escapeHtml(entity.name)}</span><small>${movement}</small></td><td>${escapeHtml(entity.category)}</td><td><span class="stock-value ${low ? "low" : ""}">${decimal(catalogDisplayQuantity(available,entity.unit), 3)} ${escapeHtml(displayUnit)}</span></td><td>${money(catalogDisplayPrice(unitCost,entity.unit))} / ${escapeHtml(displayUnit)}</td><td><strong>${money(available * unitCost)}</strong></td><td>${decimal(catalogDisplayQuantity(limit,entity.unit), 3)} ${escapeHtml(displayUnit)}</td><td><span class="status-badge ${critical ? "bad" : low ? "warn" : "good"}">${status}</span></td></tr>`;
   }).join("");
   listResult("stock-list", visible.length, stockEntities.length);
 }
@@ -4297,7 +4331,7 @@ function abcIngredientUsageRows(sales, visibleRows) {
       }
     }
   }));
-  return [...totals.values()].sort((left, right) => left.name.localeCompare(right.name, "ru"));
+  return [...totals.values()].map(row=>({...row,quantity:catalogDisplayQuantity(row.quantity,row.unit),unit:catalogDisplayUnit(row.unit)})).sort((left, right) => left.name.localeCompare(right.name, "ru"));
 }
 
 function renderABC() {
@@ -4417,7 +4451,8 @@ let expandedReceiptTab = "bill";
 function receiptConsumption(sale) {
   const ingredientRow = row => {
     const ingredient = ingredients.find(item=>String(item.id)===String(row.itemId));
-    return `<tr class="receipt-ingredient-row"><td>— ${escapeHtml(row.name || ingredient?.name || "Удалённый ингредиент")}</td><td>${decimal(Number(row.quantity), 3)} ${escapeHtml(row.unit || ingredient?.unit || "—")}</td><td>${money(Number(row.quantity)*Number(row.unitCost || 0))}</td></tr>`;
+    const unit=row.unit||ingredient?.unit||"—";
+    return `<tr class="receipt-ingredient-row"><td>— ${escapeHtml(row.name || ingredient?.name || "Удалённый ингредиент")}</td><td>${decimal(catalogDisplayQuantity(Number(row.quantity),unit), 3)} ${escapeHtml(catalogDisplayUnit(unit))}</td><td>${money(Number(row.quantity)*Number(row.unitCost || 0))}</td></tr>`;
   };
   const rows = (sale.items || []).map(item=> {
     const batches = item.batchAllocations || [];
@@ -4438,7 +4473,7 @@ function receiptConsumption(sale) {
       return `<tr class="receipt-consumption-note"><td colspan="3">${label}Списано при производстве${components.length ? '' : ' · детализация ингредиентов не сохранена'}</td></tr>${components.map(ingredientRow).join("")}`;
     }).join("");
     if (!raw.length && !batches.length && item.unit === "порция") details = '<tr class="receipt-consumption-note"><td colspan="3">Состав списания для этого чека не сохранён.</td></tr>';
-    return `<tr><td><strong>${escapeHtml(item.name)}</strong></td><td>${decimal(Number(item.quantity),3)} ${escapeHtml(item.unit || "ед.")}</td><td><strong>${cost}</strong></td></tr>${details}`;
+    return `<tr><td><strong>${escapeHtml(item.name)}</strong></td><td>${decimal(saleLineQuantity(item),3)} ${escapeHtml(saleLineUnit(item) || "ед.")}</td><td><strong>${cost}</strong></td></tr>${details}`;
   }).join("");
   const knownCosts = (sale.items || []).every(item=>item.unitCost != null && Number.isFinite(Number(item.unitCost)));
   const total = (sale.items || []).reduce((sum,item)=>sum+Number(item.quantity)*Number(item.unitCost || 0),0);
@@ -4449,7 +4484,7 @@ function receiptInlineDetails(sale) {
   const events = [{at:sale.createdAt, text:"Закрыли чек", actor:sale.cashier, kind:"closed"}];
   if (sale.refundedAt) events.unshift({at:sale.refundedAt,text:"Оформили возврат" + (sale.refundReason ? ": " + sale.refundReason : ""),actor:sale.refundedBy,kind:"refund"});
   const history = `<table class="data-table"><thead><tr><th>Время</th><th>Действие</th><th>Сотрудник</th></tr></thead><tbody>${events.map(event=>`<tr class="receipt-event-${event.kind}"><td>${escapeHtml(time(event.at))}</td><td>${escapeHtml(event.text)}</td><td>${escapeHtml(event.actor || "—")}</td></tr>`).join("")}</tbody></table>`;
-  const bill = `<table class="data-table"><thead><tr><th>Наименование</th><th>Количество</th><th>Цена</th><th>Сумма</th></tr></thead><tbody>${(sale.items || []).map(item=>`<tr><td>${escapeHtml(item.name)}</td><td>${decimal(Number(item.quantity),3)} ${escapeHtml(item.unit || "ед.")}</td><td>${money(item.price)}</td><td>${money(saleLineRevenue(item))}</td></tr>`).join("")}</tbody></table><div class="receipt-inline-total"><span>${escapeHtml(salePaymentSummary(sale))}</span><span>Скидка: ${money(sale.discountAmount || 0)}</span><strong>Итого: ${money(sale.total)}</strong></div>`;
+  const bill = `<table class="data-table"><thead><tr><th>Наименование</th><th>Количество</th><th>Цена</th><th>Сумма</th></tr></thead><tbody>${(sale.items || []).map(item=>`<tr><td>${escapeHtml(item.name)}</td><td>${decimal(saleLineQuantity(item),3)} ${escapeHtml(saleLineUnit(item) || "ед.")}</td><td>${money(catalogDisplayPrice(item.price,item.unit||"шт"))}</td><td>${money(saleLineRevenue(item))}</td></tr>`).join("")}</tbody></table><div class="receipt-inline-total"><span>${escapeHtml(salePaymentSummary(sale))}</span><span>Скидка: ${money(sale.discountAmount || 0)}</span><strong>Итого: ${money(sale.total)}</strong></div>`;
   return `<tr class="receipt-expanded"><td colspan="9"><div class="receipt-inline-tabs" role="tablist" aria-label="Детали чека"><button type="button" role="tab" data-receipt-tab="bill" aria-selected="${expandedReceiptTab==='bill'}">Счёт</button><button type="button" role="tab" data-receipt-tab="history" aria-selected="${expandedReceiptTab==='history'}">История</button><button type="button" role="tab" data-receipt-tab="consumption" aria-selected="${expandedReceiptTab==='consumption'}">Списания</button></div><div class="receipt-inline-content">${expandedReceiptTab==='consumption' ? receiptConsumption(sale) : expandedReceiptTab==='history' ? history : bill}</div></td></tr>`;
 }
 function renderReceipts() {
@@ -4496,7 +4531,7 @@ function openReceiptDetails(receiptId) {
     const quantity = Number(item.quantity || 0);
     const revenue = saleLineRevenue(item);
     const lineCost = saleUnitCost(sale, item) * quantity;
-    return `<tr><td><strong>${escapeHtml(item.name || "Без названия")}</strong><small>${escapeHtml(item.category || "Без категории")}</small></td><td>${decimal(quantity, 3)} ${escapeHtml(item.unit || "ед.")}</td><td>${money(item.price)}</td><td><strong>${money(revenue)}</strong></td><td>${money(lineCost)}</td><td><strong class="${revenue - lineCost < 0 ? "negative" : "positive"}">${money(revenue - lineCost)}</strong></td></tr>`;
+    return `<tr><td><strong>${escapeHtml(item.name || "Без названия")}</strong><small>${escapeHtml(item.category || "Без категории")}</small></td><td>${decimal(saleLineQuantity(item), 3)} ${escapeHtml(saleLineUnit(item) || "ед.")}</td><td>${money(catalogDisplayPrice(item.price,item.unit||"шт"))}</td><td><strong>${money(revenue)}</strong></td><td>${money(lineCost)}</td><td><strong class="${revenue - lineCost < 0 ? "negative" : "positive"}">${money(revenue - lineCost)}</strong></td></tr>`;
   }).join("") || '<tr class="table-empty"><td colspan="6">В чеке нет позиций</td></tr>';
   $("#receiptDetailTotal").textContent = money(sale.total);
   $("#receiptDetailCost").textContent = money(cost);
@@ -4970,14 +5005,14 @@ function calculateImportYields() {
       if (row.netWeightGrams != null) {output += Number(row.netWeightGrams); continue;}
       const net = row.net === null || row.net === undefined || row.net === '' ? Number(row.gross) : Number(row.net);
       const ingredient = componentSourceByValue(row.ingredientId);
-      const unit = row.unit || (ingredient?.unit === 'шт' ? 'legacy-count' : 'г');
-      if (unit === 'шт' || unit === 'legacy-count') {
+      const unit = row.unit || ingredient?.unit || 'кг';
+      if (unit === 'шт') {
         const weight = Number(row.pieceWeightGrams || ingredient?.pieceWeightGrams);
         if (!Number.isFinite(weight) || weight <= 0) {complete = false; continue;}
-        output += net * weight / (unit === 'legacy-count' ? 1000 : 1);
-      } else output += net * (['кг', 'л'].includes(unit) ? 1000 : 1);
+        output += net * weight;
+      } else output += net * 1000;
     }
-    rows.forEach(row => {row.yield = complete && output > 0 ? cleanImportNumber(output) : null;});
+    rows.forEach(row => {row.yield = complete && output > 0 ? cleanImportNumber(output / 1000) : null;});
   }
   document.querySelectorAll('#technicalCardsImportPreview [data-import-yield]').forEach(input => {
     const row = technicalCardsPreviewRows[Number(input.dataset.importYield)];
@@ -4992,7 +5027,7 @@ function technicalImportIssues() {
     if (!ingredient) issues.add("Сопоставьте все ингредиенты и полуфабрикаты со справочником.");
     else if (row.unit && (!importUnitFamily(row.unit) || importUnitFamily(row.unit) !== importUnitFamily(ingredient.unit))) issues.add(`«${row.ingredient}»: в файле ${row.unit}, в справочнике ${ingredient.unit}. Исправьте единицу и количество.`);
     if (!Number.isFinite(Number(row.gross)) || (row.net !== null && row.net !== undefined && row.net !== '' && (!Number.isFinite(Number(row.net)) || Number(row.net) <= 0 || Number(row.gross) < Number(row.net))) || Number(row.gross) <= 0) issues.add("Проверьте брутто и нетто: оба больше нуля, нетто не больше брутто.");
-    if (row.netWeightGrams != null && (!Number.isFinite(Number(row.netWeightGrams)) || Number(row.netWeightGrams) <= 0)) issues.add("Нетто в граммах должно быть больше нуля.");
+    if (row.netWeightGrams != null && (!Number.isFinite(Number(row.netWeightGrams)) || Number(row.netWeightGrams) <= 0)) issues.add("Нетто в килограммах должно быть больше нуля.");
     if (!row.station?.trim()) issues.add("Укажите цех для каждой карты.");
     if (!Number.isFinite(Number(row.yield)) || Number(row.yield) <= 0) issues.add(`«${row.card}»: для автоматического выхода укажите массу штучных ингредиентов или задайте выход вручную.`);
   }
@@ -5000,7 +5035,7 @@ function technicalImportIssues() {
     const row = technicalCardsPreviewRows[Number(input.dataset.importYield)];
     const invalid = !row || !Number.isFinite(Number(row.yield)) || Number(row.yield) <= 0;
     input.setAttribute('aria-invalid', String(invalid));
-    input.setCustomValidity(invalid ? 'Укажите фактический выход готового продукта в граммах' : '');
+    input.setCustomValidity(invalid ? 'Укажите фактический выход готового продукта в килограммах' : '');
   });
   const error = $("#technicalCardsImportError");
   error.textContent = [...issues, technicalCardsServerError].filter(Boolean).join(" "); error.hidden = !error.textContent;
@@ -5010,18 +5045,18 @@ function technicalImportIssues() {
 function renderTechnicalCardsImportPreview(rows) {
   rows.forEach(row => {
     row.autoYield = row.yield === null || row.yield === undefined || row.yield === "";
+    if (!row.autoYield) row.yield = Number(row.yield) / 1000;
     const item = componentSourceByValue(row.ingredientId);
-    if (['кг','л'].includes(row.unit)) {
-      row.gross *= 1000;
-      if (row.net != null) row.net *= 1000;
-      row.unit = CatalogUnits.label(row.unit);
-    } else if (!row.unit && item) {
-      if (item.unit === 'шт') {row.gross /= 1000; if (row.net != null) row.net /= 1000;}
-      row.unit = CatalogUnits.label(item.unit);
+    if (row.unit === 'г') { row.gross /= 1000; if (row.net != null) row.net /= 1000; row.unit = 'кг'; }
+    else if (row.unit === 'мл') { row.gross /= 1000; if (row.net != null) row.net /= 1000; row.unit = 'л'; }
+    else if (!row.unit && item) {
+      row.gross /= 1000;
+      if (row.net != null) row.net /= 1000;
+      row.unit = item.unit;
     }
     row.pieceWeightGrams ||= item?.pieceWeightGrams || null;
     const net = Number(row.net ?? row.gross);
-    row.netWeightGrams ??= row.unit === 'шт' ? row.pieceWeightGrams > 0 ? net*row.pieceWeightGrams : null : net;
+    row.netWeightGrams ??= row.unit === 'шт' ? row.pieceWeightGrams > 0 ? net*row.pieceWeightGrams : null : net*1000;
     cleanImportRow(row);
   });
   technicalCardsPreviewRows = rows;
@@ -5034,11 +5069,11 @@ function renderTechnicalCardsImportPreview(rows) {
     groups.get(key).push({row, index});
   });
   const options = selected => '<option value="">Выберите ингредиент или п/ф</option>' + ingredientOptions(selected);
-  let html = `<p>${rows.length} строк состава · ${groups.size} карт. Повторы ингредиентов объединяются.</p><details class="catalog-disclosure"><summary>Как считаются нетто и выход</summary><p>Пустое нетто равно брутто. Выход — сумма нетто в граммах. Для жидкостей по умолчанию 1 мл = 1 г; для штук нужна масса одной штуки. Выход можно скорректировать.</p></details>`;
+  let html = `<p>${rows.length} строк состава · ${groups.size} карт. Повторы ингредиентов объединяются.</p><details class="catalog-disclosure"><summary>Как считаются нетто и выход</summary><p>Вес, нетто и выход указываются в килограммах. Для жидкостей по умолчанию 1 л = 1 кг; для штук укажите массу одной штуки в килограммах. Выход можно скорректировать.</p></details>`;
   for (const entries of groups.values()) {
     const {row: first, index: firstIndex} = entries[0];
-    html += `<section class="import-card-review"><h3>${escapeHtml(first.card)} <small>${escapeHtml(first.kind)}</small></h3><div class="import-card-fields"><label>Цех<input data-import-station="${firstIndex}" value="${escapeHtml(first.station || "")}" required></label><label>Выход готового продукта, г<input data-import-yield="${firstIndex}" type="number" min="0.001" step="any" value="${first.yield ?? ""}" placeholder="Автоматически по нетто"></label><button type="button" class="secondary-action" data-import-auto-yield="${firstIndex}">Рассчитать по нетто</button></div><div class="table-scroll"><table class="data-table"><thead><tr><th>Ингредиент</th><th>Брутто</th><th>Нетто, г</th></tr></thead><tbody>`;
-    for (const {row, index} of entries) html += `<tr><td><select data-import-ingredient="${index}" aria-label="Ингредиент">${options(row.ingredientId)}</select><small>Из файла: ${escapeHtml(row.ingredient)}</small>${`<label data-import-piece-field="${index}" ${row.unit === 'шт' ? '' : 'hidden'}>Масса штуки, г<input aria-label="Масса штуки" data-import-piece-weight="${index}" type="number" min="0" step="any" value="${row.pieceWeightGrams ?? ''}"></label>`}</td><td><div class="composition-quantity"><input aria-label="Брутто" data-import-gross="${index}" type="number" min="0" step="any" value="${row.gross}"><select aria-label="Единица брутто" data-import-unit="${index}">${['г','мл','шт'].map(unit=>`<option ${unit === row.unit ? 'selected' : ''}>${unit}</option>`).join('')}</select></div></td><td><div class="composition-quantity"><input aria-label="Нетто в граммах" data-import-net="${index}" type="number" min="0" step="any" value="${row.netWeightGrams ?? ''}" placeholder="По брутто"><span>г</span></div></td></tr>`;
+    html += `<section class="import-card-review"><h3>${escapeHtml(first.card)} <small>${escapeHtml(first.kind)}</small></h3><div class="import-card-fields"><label>Цех<input data-import-station="${firstIndex}" value="${escapeHtml(first.station || "")}" required></label><label>Выход готового продукта, кг<input data-import-yield="${firstIndex}" type="number" min="0.001" step="0.001" value="${first.yield ?? ""}" placeholder="Автоматически по нетто"></label><button type="button" class="secondary-action" data-import-auto-yield="${firstIndex}">Рассчитать по нетто</button></div><div class="table-scroll"><table class="data-table"><thead><tr><th>Ингредиент</th><th>Брутто</th><th>Нетто, кг</th></tr></thead><tbody>`;
+    for (const {row, index} of entries) html += `<tr><td><select data-import-ingredient="${index}" aria-label="Ингредиент">${options(row.ingredientId)}</select><small>Из файла: ${escapeHtml(row.ingredient)}</small>${`<label data-import-piece-field="${index}" ${row.unit === 'шт' ? '' : 'hidden'}>Масса штуки, кг<input aria-label="Масса штуки" data-import-piece-weight="${index}" type="number" min="0" step="any" value="${row.pieceWeightGrams == null ? '' : row.pieceWeightGrams / 1000}"></label>`}</td><td><div class="composition-quantity"><input aria-label="Брутто" data-import-gross="${index}" type="number" min="0" step="any" value="${row.gross}"><select aria-label="Единица брутто" data-import-unit="${index}">${['кг','л','шт'].map(unit=>`<option ${unit === row.unit ? 'selected' : ''}>${unit}</option>`).join('')}</select></div></td><td><div class="composition-quantity"><input aria-label="Нетто в килограммах" data-import-net="${index}" type="number" min="0" step="0.001" value="${row.netWeightGrams == null ? '' : row.netWeightGrams / 1000}" placeholder="По брутто"><span>кг</span></div></td></tr>`;
     html += '</tbody></table></div></section>';
   }
   const container = $("#technicalCardsImportPreview");
@@ -5061,22 +5096,22 @@ function renderTechnicalCardsImportPreview(rows) {
       container.querySelectorAll('[data-import-ingredient]').forEach(select => { select.value = rows[Number(select.dataset.importIngredient)].ingredientId; });
     } else if (input.matches('[data-import-piece-weight]')) {
       const row = rows[Number(input.dataset.importPieceWeight)];
-      row.pieceWeightGrams = input.value === '' ? null : Number(input.value);
+      row.pieceWeightGrams = input.value === '' ? null : Number(input.value) * 1000;
       row.netWeightGrams = row.pieceWeightGrams > 0 ? Number(row.net ?? row.gross)*row.pieceWeightGrams : null;
-      container.querySelector(`[data-import-net="${Number(input.dataset.importPieceWeight)}"]`).value = cleanImportNumber(row.netWeightGrams) ?? '';
+      container.querySelector(`[data-import-net="${Number(input.dataset.importPieceWeight)}"]`).value = row.netWeightGrams == null ? '' : cleanImportNumber(row.netWeightGrams / 1000);
     } else if (input.matches('[data-import-gross],[data-import-net],[data-import-unit]')) {
       const field = input.dataset.importGross !== undefined ? 'gross' : input.dataset.importNet !== undefined ? 'net' : 'unit';
       const index = Number(input.dataset.importGross ?? input.dataset.importNet ?? input.dataset.importUnit);
       const row = rows[index];
       if (field === 'net') {
-        row.netWeightGrams = input.value === '' ? null : Number(input.value);
-        row.net = row.unit === 'шт' ? row.pieceWeightGrams > 0 && row.netWeightGrams != null ? row.netWeightGrams/row.pieceWeightGrams : row.gross : row.netWeightGrams;
+        row.netWeightGrams = input.value === '' ? null : Number(input.value) * 1000;
+        row.net = row.unit === 'шт' ? row.pieceWeightGrams > 0 && row.netWeightGrams != null ? row.netWeightGrams/row.pieceWeightGrams : row.gross : row.netWeightGrams / 1000;
       } else {
         row[field] = field === 'unit' ? input.value : input.value === '' ? null : Number(input.value);
         container.querySelector(`[data-import-piece-field="${index}"]`).hidden = row.unit !== 'шт';
         row.net = row.gross;
-        row.netWeightGrams = row.unit === 'шт' ? row.pieceWeightGrams > 0 ? row.gross*row.pieceWeightGrams : null : row.gross;
-        container.querySelector(`[data-import-net="${index}"]`).value = cleanImportNumber(row.netWeightGrams) ?? '';
+        row.netWeightGrams = row.unit === 'шт' ? row.pieceWeightGrams > 0 ? row.gross*row.pieceWeightGrams : null : row.gross * 1000;
+        container.querySelector(`[data-import-net="${index}"]`).value = row.netWeightGrams == null ? '' : cleanImportNumber(row.netWeightGrams / 1000);
       }
     } else if (input.matches('[data-import-station],[data-import-yield]')) {
       const index = Number(input.dataset.importStation ?? input.dataset.importYield);
@@ -5097,7 +5132,7 @@ async function applyTechnicalCardsImport() {
   technicalCardsServerError = "";
   technicalImportIssues();
   try {
-    const response = await AshkanaApi.importTechnicalCardsApply({ items: technicalCardsPreviewRows });
+    const response = await AshkanaApi.importTechnicalCardsApply({ items: technicalCardsPreviewRows.map(row => ({...row, yield: row.yield == null ? null : Number(row.yield) * 1000})) });
     hydrateServerWorkspace(await AshkanaApi.workspace());
     showToast(`Импортировано карт: ${response.results.length}`);
     $("#closeTechnicalCardsImportCancel").click();
@@ -5142,7 +5177,7 @@ async function importIngredientsCsv(file) {
     else if (/потери жарки/.test(h)) idx.fry = i;
     else if (/потери выпекания/.test(h)) idx.bake = i;
     else if (/потери очистки/.test(h)) idx.clean = i;
-    else if (/масса штуки/.test(h)) idx.pieceWeight = i;
+    else if (/масса штуки/.test(h)) { idx.pieceWeight = i; idx.pieceWeightUnit = /(?:кг|kg)/.test(h) ? 'кг' : 'г'; }
   });
   if (idx.name === undefined) throw new Error("Не найден столбец «Наименование»");
   const parsed = [];
@@ -5180,7 +5215,7 @@ async function importIngredientsCsv(file) {
       if (stockUnit !== payload.unit) throw new Error(`Строка ${i+1}: единица цены не соответствует ингредиенту`);
       if (['г','мл'].includes(priceUnit)) payload.averageCost *= 1000;
     }
-    payload.pieceWeightGrams = idx.pieceWeight === undefined ? existing?.pieceWeightGrams || 0 : number(cells[idx.pieceWeight], 'Масса штуки');
+    payload.pieceWeightGrams = idx.pieceWeight === undefined ? existing?.pieceWeightGrams || 0 : number(cells[idx.pieceWeight], 'Масса штуки') * (idx.pieceWeightUnit === 'кг' ? 1000 : 1);
     if (!["кг", "л", "шт"].includes(payload.unit)) throw new Error(`Строка ${i + 1}: неизвестная единица измерения`);
     const key = name.toLocaleLowerCase("ru");
     if (names.has(key)) throw new Error(`Повторяется ингредиент: ${name}`);
@@ -5249,7 +5284,7 @@ function openRecipe(recipeId) {
     const netScale = compositionScale(ingredient,true);
     const netMeasure = compositionMeasure(ingredient,true);
     const net = CatalogUnits.netWeight(component,ingredient);
-    return `<tr><td><strong>${escapeHtml(ingredient?.name || "Не найден")}</strong><small>${component.preparationId != null ? "П/Ф · " : ""}${money(ingredient?.averageCost || 0)} / ${ingredient?.unit || "кг"}</small></td><td>${decimal(component.gross / scale, 3)} ${measure}</td><td>${net == null ? "Не задано" : `${decimal(net/netScale,3)} ${netMeasure}`}</td><td><strong>${money(componentCost(component))}</strong></td></tr>`;
+    return `<tr><td><strong>${escapeHtml(ingredient?.name || "Не найден")}</strong><small>${component.preparationId != null ? "П/Ф · " : ""}${money(CatalogUnits.price(ingredient?.averageCost || 0,ingredient?.unit || "кг"))} / ${CatalogUnits.label(ingredient?.unit || "кг")}</small></td><td>${decimal(component.gross / scale, 3)} ${measure}</td><td>${net == null ? "Не задано" : `${decimal(net/netScale,3)} ${netMeasure}`}</td><td><strong>${money(componentCost(component))}</strong></td></tr>`;
   }).join("");
   $("#recipeDrawer").classList.remove("hidden");
 }
@@ -5274,14 +5309,14 @@ function compositionQuantityAttributes(value) {
 }
 function compositionScale(item, net = false) {
   const unit = item?.unit || 'кг';
-  if (['кг', 'л'].includes(unit) || (net && unit === 'шт')) return 1000;
+  if (['кг', 'г', 'л', 'мл'].includes(unit) || (net && unit === 'шт')) return 1000;
   if (!net && unit === 'шт') return 1000;
   return 1;
 }
 function compositionMeasure(item, net = false) {
   const unit = item?.unit || 'кг';
   if (net && unit === 'шт') return 'кг';
-  return unit;
+  return CatalogUnits.label(unit);
 }
 function compositionQuantityValue(input) {
   return input.value === input.dataset.quantityDisplay ? input.dataset.quantityRaw : input.value;
@@ -5495,7 +5530,7 @@ function closePreparationComposition() {
 
 function preparationIngredientCost(component) {
   if (!componentSource(component)) return 0;
-  return stockRecipeComponents({components:[component]}).reduce((sum,row)=>sum+row.gross/1000*catalogStockUnitCost(row.ingredientId),0);
+  return stockRecipeComponents({components:[component]}).reduce((sum,row)=>sum+row.gross/1000*catalogDisplayPrice(catalogStockUnitCost(row.ingredientId),stockEntityById(row.ingredientId)?.unit || 'кг'),0);
 }
 
 function renderPreparationComponentsEditor() {
@@ -5626,10 +5661,10 @@ function openIngredientForm(ingredientId = null) {
   CatalogCover.open("ingredient", ingredient);
   $("#ingredientBarcodeInput").value = ingredient?.barcode || "";
   $("#ingredientCategoryInput").value = ingredient?.category || categories[0];
-  $("#ingredientUnitInput").value = ingredient?.unit || "кг";
+  $("#ingredientUnitInput").value = catalogDisplayUnit(ingredient?.unit || "кг");
   $("#ingredientUnitInput").disabled = false;
-  $("#ingredientLimitInput").value = Number(ingredient?.limit || 0);
-  $("#ingredientPieceWeightInput").value = ingredient?.pieceWeightGrams || "";
+  $("#ingredientLimitInput").value = catalogDisplayQuantity(Number(ingredient?.limit || 0),ingredient?.unit || "кг");
+  $("#ingredientPieceWeightInput").value = ingredient?.pieceWeightGrams ? Number(ingredient.pieceWeightGrams) / 1000 : "";
   $("#lossBoilInput").value = ingredient?.losses?.boil || 0;
   $("#lossFryInput").value = ingredient?.losses?.fry || 0;
   $("#lossBakeInput").value = ingredient?.losses?.bake || 0;
@@ -5665,7 +5700,7 @@ function updateIngredientOpeningTotal() {
 }
 
 function catalogUnitChangeReason(item,unit) {
-  if(!item||item.unit===unit)return '';
+  if(!item||catalogDisplayUnit(item.unit)===unit)return '';
   const identity=String(item.id);
   const used=branches.some(branch=>branchStock(branch.id,identity)>1e-9)||logisticsUsesCatalogItem(identity)||
     [...recipes,...preparations].some(row=>(row.components||[]).some(component=>String(component.ingredientId)===identity))||
@@ -5690,14 +5725,15 @@ function ingredientIdFromName(name) {
 }
 
 function supplyPackageFor(item, key) {
-  if (!key || key === "base") return { name: item?.unit || "шт", unit: item?.unit || "шт", quantity: 1, base: true };
+  const unit = item?.unit || "шт";
+  if (!key || key === "base") return { name: catalogDisplayUnit(unit), unit, quantity: 1 / CatalogUnits.factor(unit), base: true };
   const pack = (logisticsState.packings || []).find((row) => String(row.id) === String(key));
   return pack && pack.unit === item?.unit && Number(pack.quantity) > 0 ? { ...pack, base: false } : { name: item?.unit || "шт", unit: item?.unit || "шт", quantity: 1, base: true };
 }
 
 function renderPackings() {
   const rows = logisticsState.packings || [];
-  $("#packingsTable").innerHTML = rows.map((pack) => `<tr><td><strong>${escapeHtml(pack.name)}</strong></td><td>${escapeHtml(pack.unit)}</td><td>${decimal(pack.quantity, 3)} ${escapeHtml(pack.unit)}</td><td><div class="table-actions"><button class="secondary-action" type="button" data-edit-packing="${escapeHtml(pack.id)}">Изменить</button><button class="danger-button" type="button" data-delete-packing="${escapeHtml(pack.id)}">Удалить</button></div></td></tr>`).join("");
+  $("#packingsTable").innerHTML = rows.map((pack) => `<tr><td><strong>${escapeHtml(pack.name)}</strong></td><td>${escapeHtml(catalogDisplayUnit(pack.unit))}</td><td>${decimal(catalogDisplayQuantity(pack.quantity, pack.unit), 3)} ${escapeHtml(catalogDisplayUnit(pack.unit))}</td><td><div class="table-actions"><button class="secondary-action" type="button" data-edit-packing="${escapeHtml(pack.id)}">Изменить</button><button class="danger-button" type="button" data-delete-packing="${escapeHtml(pack.id)}">Удалить</button></div></td></tr>`).join("");
   $("#packingsEmpty").classList.toggle("hidden", rows.length > 0);
 }
 
@@ -5706,8 +5742,8 @@ function openPackingForm(id = "") {
   editingPackingId = packing?.id || null;
   $("#packingModalTitle").textContent = packing ? "Изменить фасовку" : "Новая фасовка";
   $("#packingNameInput").value = packing?.name || "";
-  $("#packingUnitInput").value = packing?.unit || "шт";
-  $("#packingQuantityInput").value = packing?.quantity || 1;
+  $("#packingUnitInput").value = packing ? catalogDisplayUnit(packing.unit) : "шт";
+  $("#packingQuantityInput").value = packing ? catalogDisplayQuantity(packing.quantity, packing.unit) : 1;
   $("#packingModal").classList.remove("hidden");
   $("#packingNameInput").focus();
 }
@@ -5763,14 +5799,16 @@ async function saveIngredientFormContent() {
   const existing = ingredientById(editingIngredientId);
   const unitReason=catalogUnitChangeReason(existing,$('#ingredientUnitInput').value);
   if(unitReason){showToast(unitReason);return;}
+  const selectedUnit=$('#ingredientUnitInput').value;
+  const unit=existing && catalogDisplayUnit(existing.unit)===selectedUnit ? existing.unit : selectedUnit;
   const details = {
     name,
     category: $("#ingredientCategoryInput").value,
     ...CatalogCover.read("ingredient"),
     barcode: $("#ingredientBarcodeInput").value.trim(),
-    unit: $("#ingredientUnitInput").value,
-    pieceWeightGrams: Math.max(0, Number($("#ingredientPieceWeightInput").value || 0)),
-    limit: Math.max(0, Number($("#ingredientLimitInput").value || 0)),
+    unit,
+    pieceWeightGrams: Math.max(0, Number($("#ingredientPieceWeightInput").value || 0) * 1000),
+    limit: catalogStoredQuantity(Math.max(0, Number($("#ingredientLimitInput").value || 0)),unit),
     losses
   };
 
@@ -5842,17 +5880,17 @@ function openProductForm(productId = null) {
   $("#productCategorySearch").value = $("#productCategoryInput").value;
   $("#productCategoryHint").textContent = "";
   $("#productBarcodeInput").value = product?.barcode || "";
-  $("#productUnitInput").value = product?.unit || "шт";
+  $("#productUnitInput").value = catalogDisplayUnit(product?.unit || "шт");
   productPhotoToken++; setProductPhotoLoading(false);
   productPhotoDraft = product?.image || "";
   $("#productPhotoInput").value = "";
   $("#productColorInput").value = product?.color || "#5b8fbd";
   $("#productMarkupInput").value = product?.markup || 0;
   renderProductCover();
-  $("#productCostInput").value = product?.averageCost || 0;
-  $("#productPriceInput").value = product?.price || 0;
-  $("#productStockInput").value = product?.stock || 0;
-  $("#productLimitInput").value = product?.limit || 0;
+  $("#productCostInput").value = catalogDisplayPrice(product?.averageCost || 0,product?.unit || "шт");
+  $("#productPriceInput").value = catalogDisplayPrice(product?.price || 0,product?.unit || "шт");
+  $("#productStockInput").value = catalogDisplayQuantity(product?.stock || 0,product?.unit || "шт");
+  $("#productLimitInput").value = catalogDisplayQuantity(product?.limit || 0,product?.unit || "шт");
   $("#productWeightedInput").checked = Boolean(product?.weighted);
   $("#productNoDiscountInput").checked = Boolean(product?.noDiscount);
   $("#productCostInput").disabled = Boolean(product) || serverMode;
@@ -5933,9 +5971,9 @@ async function saveProductForm(createAnother = false) {
 }
 
 async function saveProductFormContent(createAnother = false) {
-  const unit=$('#productUnitInput').value;
+  const selectedUnit=$('#productUnitInput').value;
   const family=editingProductId==null?[]:products.filter(row=>String(row.id)===String(editingProductId)||String(row.parentId)===String(editingProductId));
-  const reason=family.map(row=>catalogUnitChangeReason(row,unit)).find(Boolean);
+  const reason=family.map(row=>catalogUnitChangeReason(row,selectedUnit)).find(Boolean);
   if(reason){showToast(reason);return;}
   if (await window.ProductVariants.save(createAnother)) return;
   const modifierData = window.CatalogModifiers.read();
@@ -5951,13 +5989,14 @@ async function saveProductFormContent(createAnother = false) {
   const existing = productById(editingProductId);
   const unitReason=catalogUnitChangeReason(existing,$('#productUnitInput').value);
   if(unitReason){showToast(unitReason);return;}
+  const unit=existing && catalogDisplayUnit(existing.unit)===selectedUnit ? existing.unit : selectedUnit;
   const details = {
     name,
     category: $("#productCategoryInput").value,
     barcode: $("#productBarcodeInput").value.trim(),
-    unit: $("#productUnitInput").value,
-    price,
-    limit: Math.max(0, Number($("#productLimitInput").value || 0)),
+    unit,
+    price: catalogStoredPrice(price,unit),
+    limit: catalogStoredQuantity(Math.max(0, Number($("#productLimitInput").value || 0)),unit),
     weighted: $("#productWeightedInput").checked,
     station: $("#productStationInput").value,
     image: productPhotoDraft,
@@ -6365,7 +6404,7 @@ function syncSupplyDraft() {
     itemId: row.querySelector(".supply-item-product").value,
     packingId: row.querySelector(".supply-item-package").value || "base",
     quantity: Math.max(0, Number(row.querySelector(".supply-item-quantity").value || 0)),
-    price: Math.max(0, Number(row.querySelector(".supply-item-price").value || 0))
+    price: catalogStoredPrice(Math.max(0, Number(row.querySelector(".supply-item-price").value || 0)), stockEntityById(row.querySelector(".supply-item-product").value)?.unit || "шт")
   }));
 }
 
@@ -6381,9 +6420,11 @@ function renderSupplyItemsEditor() {
     const basePrice = price;
     const oldQuantity = entity ? branchStock(branchId, entity.id) : 0;
     const nextAverage = oldQuantity + baseQuantity ? (oldQuantity * currentCost + baseQuantity * basePrice) / (oldQuantity + baseQuantity) : basePrice;
-    const baseUnit = entity?.unit || "—";
-    const packageOptions = [`<option value="base" ${selectedPackage.base ? "selected" : ""}>${escapeHtml(baseUnit)}</option>`, ...(entity ? (logisticsState.packings || []).filter((pack) => pack.unit === entity.unit).map((pack) => `<option value="${escapeHtml(pack.id)}" ${!selectedPackage.base && String(item.packingId) === String(pack.id) ? "selected" : ""}>${escapeHtml(pack.name)} · ${decimal(pack.quantity, 3)} ${escapeHtml(entity.unit)}</option>`) : [])].join("");
-    return `<div class="supply-item-row" data-supply-item-index="${index}"><div class="supply-item-product-cell"><select class="supply-item-product">${supplyEntityOptions(entity?.id || "")}</select>${entity ? `<small class="supply-item-cost-preview">Учётная цена: ${money(currentCost)} → ${money(nextAverage)} / ${entity.unit}</small>` : `<small class="supply-item-cost-preview">Сначала выберите продукт</small>`}</div><span class="supply-item-unit"><select class="supply-item-package" aria-label="Фасовка">${packageOptions}</select></span><input class="supply-item-quantity" type="number" min="0.001" step="0.001" value="${quantity || ""}" aria-label="Количество" /><input class="supply-item-price" type="number" min="0.01" step="0.01" value="${price || ""}" aria-label="Цена за 1 ${escapeHtml(baseUnit)}" /><strong class="supply-item-total">${money(baseQuantity * price)}</strong><button class="supply-remove-item icon-button danger-button" data-remove-supply-item="${index}" type="button" title="Удалить позицию">${uiIcon("close")}</button></div>`;
+    const baseUnit = catalogDisplayUnit(entity?.unit || "—");
+    const displayCost = entity ? catalogDisplayPrice(currentCost, entity.unit) : 0;
+    const displayNextAverage = entity ? catalogDisplayPrice(nextAverage, entity.unit) : 0;
+    const packageOptions = [`<option value="base" ${selectedPackage.base ? "selected" : ""}>${escapeHtml(baseUnit)}</option>`, ...(entity ? (logisticsState.packings || []).filter((pack) => pack.unit === entity.unit).map((pack) => `<option value="${escapeHtml(pack.id)}" ${!selectedPackage.base && String(item.packingId) === String(pack.id) ? "selected" : ""}>${escapeHtml(pack.name)} · ${decimal(catalogDisplayQuantity(pack.quantity,pack.unit), 3)} ${escapeHtml(catalogDisplayUnit(pack.unit))}</option>`) : [])].join("");
+    return `<div class="supply-item-row" data-supply-item-index="${index}"><div class="supply-item-product-cell"><select class="supply-item-product">${supplyEntityOptions(entity?.id || "")}</select>${entity ? `<small class="supply-item-cost-preview">Учётная цена: ${money(displayCost)} → ${money(displayNextAverage)} / ${escapeHtml(baseUnit)}</small>` : `<small class="supply-item-cost-preview">Сначала выберите продукт</small>`}</div><span class="supply-item-unit"><select class="supply-item-package" aria-label="Фасовка">${packageOptions}</select></span><input class="supply-item-quantity" type="number" min="0.001" step="0.001" value="${quantity || ""}" aria-label="Количество" /><input class="supply-item-price" type="number" min="0.01" step="0.01" value="${entity ? catalogDisplayPrice(price,entity.unit) : price || ""}" aria-label="Цена за 1 ${escapeHtml(baseUnit)}" /><strong class="supply-item-total">${money(baseQuantity * price)}</strong><button class="supply-remove-item icon-button danger-button" data-remove-supply-item="${index}" type="button" title="Удалить позицию">${uiIcon("close")}</button></div>`;
   }).join("");
 }
 
@@ -6395,9 +6436,10 @@ function supplyMoney(value) {
 function supplyDocumentAmount() {
   return supplyMoney([...document.querySelectorAll(".supply-item-row")].reduce((total, row) => {
     const entity = stockEntityById(row.querySelector(".supply-item-product").value);
+    if (!entity) return total;
     const pack = supplyPackageFor(entity, row.querySelector(".supply-item-package").value);
     const quantity = Math.max(0, Number(row.querySelector(".supply-item-quantity").value || 0));
-    const price = Math.max(0, Number(row.querySelector(".supply-item-price").value || 0));
+    const price = catalogStoredPrice(Math.max(0, Number(row.querySelector(".supply-item-price").value || 0)), entity.unit);
     return total + quantity * pack.quantity * price;
   }, 0));
 }
@@ -6439,7 +6481,7 @@ function updateSupplyCalculation() {
     const entity = stockEntityById(row.querySelector(".supply-item-product").value);
     if (!entity) return;
     const quantity = Math.max(0, Number(row.querySelector(".supply-item-quantity").value || 0));
-    const price = Math.max(0, Number(row.querySelector(".supply-item-price").value || 0));
+    const price = catalogStoredPrice(Math.max(0, Number(row.querySelector(".supply-item-price").value || 0)), entity.unit);
     const selectedPackage = supplyPackageFor(entity, row.querySelector(".supply-item-package").value);
     const baseQuantity = quantity * selectedPackage.quantity;
     const basePrice = price;
@@ -6448,7 +6490,7 @@ function updateSupplyCalculation() {
     const currentCost = branchUnitCost(branchId, entity.id);
     const nextAverage = oldQuantity + baseQuantity ? (oldQuantity * currentCost + baseQuantity * basePrice) / (oldQuantity + baseQuantity) : basePrice;
     row.querySelector(".supply-item-total").textContent = money(lineTotal);
-    row.querySelector(".supply-item-cost-preview").textContent = `Учётная цена: ${money(currentCost)} → ${money(nextAverage)} / ${entity.unit}`;
+    row.querySelector(".supply-item-cost-preview").textContent = `Учётная цена: ${money(catalogDisplayPrice(currentCost,entity.unit))} → ${money(catalogDisplayPrice(nextAverage,entity.unit))} / ${catalogDisplayUnit(entity.unit)}`;
     total += lineTotal;
   });
   $("#supplyPositionsCount").textContent = document.querySelectorAll(".supply-item-row").length;
@@ -6500,12 +6542,13 @@ async function importSupplyCsv(file) {
     const quantity = supplyCsvNumber(row[indexes[1]]);
     const price = supplyCsvNumber(row[indexes[2]]);
     if (!entity || !(quantity > 0) || !(price > 0)) { if (rawName) missed.push(rawName); return; }
+    const storedPrice = catalogStoredPrice(price, entity.unit);
     const existing = imported.find((item) => String(item.itemId) === String(entity.id));
     if (existing) {
       const totalQuantity = existing.quantity + quantity;
-      existing.price = (existing.quantity * existing.price + quantity * price) / totalQuantity;
+      existing.price = (existing.quantity * existing.price + quantity * storedPrice) / totalQuantity;
       existing.quantity = totalQuantity;
-    } else imported.push({ itemId: entity.id, quantity, price });
+    } else imported.push({ itemId: entity.id, quantity, price: storedPrice });
   });
   if (!imported.length) { showToast("Не удалось сопоставить строки с товарами и ингредиентами"); return; }
   supplyDraftItems = imported;
@@ -6635,7 +6678,7 @@ async function saveSupply() {
 
 function populateWriteoffForm() {
   populateBranchSelect($("#writeoffBranch"));
-  $("#writeoffIngredient").innerHTML = allStockSources().map(entity=>`<option value="${escapeHtml(entity.id)}">${escapeHtml(entity.name)} · ${decimal(availableEntityStock(entity),3)} ${entity.unit}</option>`).join('');
+  $("#writeoffIngredient").innerHTML = allStockSources().map(entity=>`<option value="${escapeHtml(entity.id)}">${escapeHtml(entity.name)} · ${decimal(catalogDisplayQuantity(availableEntityStock(entity),entity.unit),3)} ${escapeHtml(catalogDisplayUnit(entity.unit))}</option>`).join('');
   updateWriteoffCalculation();
 }
 
@@ -6643,15 +6686,17 @@ function updateWriteoffCalculation() {
   const ingredient = stockEntityById($("#writeoffIngredient").value) || ingredients[0] || products[0];
   const quantity = Math.max(0, Number($("#writeoffQuantity").value || 0));
   if (!ingredient) return;
-  $("#writeoffUnit").textContent = ingredient.unit;
-  $("#writeoffCost").textContent = money(quantity * (serverMode ? branchUnitCost($("#writeoffBranch").value,ingredient.id) : ingredient.averageCost));
+  $("#writeoffUnit").textContent = catalogDisplayUnit(ingredient.unit);
+  const unitCost = serverMode ? branchUnitCost($("#writeoffBranch").value,ingredient.id) : ingredient.averageCost;
+  $("#writeoffCost").textContent = money(quantity * catalogDisplayPrice(unitCost,ingredient.unit));
 }
 
 async function saveWriteoff() {
   if (!canAccessStockTab("writeoff") || $("#saveWriteoffButton").disabled) return;
   const ingredient = stockEntityById($("#writeoffIngredient").value);
-  const quantity = Math.max(0, Number($("#writeoffQuantity").value || 0));
-  if (!ingredient || !quantity) return;
+  const displayQuantity = Math.max(0, Number($("#writeoffQuantity").value || 0));
+  if (!ingredient || !displayQuantity) return;
+  const quantity = catalogStoredQuantity(displayQuantity,ingredient.unit);
   if(serverMode){
     const button=$("#saveWriteoffButton");button.disabled=true;
     try {
@@ -6661,7 +6706,7 @@ async function saveWriteoff() {
     return;
   }
   if (quantity > availableEntityStock(ingredient)) {
-    showToast(`Недостаточно остатка: доступно ${decimal(availableEntityStock(ingredient), 3)} ${ingredient.unit}`);
+    showToast(`Недостаточно остатка: доступно ${decimal(catalogDisplayQuantity(availableEntityStock(ingredient),ingredient.unit), 3)} ${catalogDisplayUnit(ingredient.unit)}`);
     return;
   }
   const total = quantity * ingredient.averageCost;
@@ -6671,7 +6716,7 @@ async function saveWriteoff() {
   addDocument("writeoff", {
     warehouse: "Склад точки Манаса",
     reason: $("#writeoffReason").value,
-    description: `${ingredient.name} · ${decimal(quantity, 3)} ${ingredient.unit}`,
+    description: `${ingredient.name} · ${decimal(displayQuantity, 3)} ${catalogDisplayUnit(ingredient.unit)}`,
     total,
     items: [{ itemId: ingredient.id, itemType: isProductEntity(ingredient) ? "product" : "ingredient", quantity, price: ingredient.averageCost }]
   });
@@ -6695,7 +6740,8 @@ function updateProductionPreview() {
     const ingredient = componentSource(component);
     const required = componentGross(component) / 1000 * quantity;
     const available = ingredient ? availableStock(ingredient) : 0;
-    return `<div><span>${ingredient?.name || "Не найден"}</span><b class="${required > available ? "low" : ""}">${decimal(required, 3)} ${ingredient?.unit || "ед."} <small>из ${decimal(available, 3)}</small></b></div>`;
+    const storedRequired = storedComponentQuantity(component,required);
+    return `<div><span>${ingredient?.name || "Не найден"}</span><b class="${storedRequired > available ? "low" : ""}">${decimal(required, 3)} ${escapeHtml(catalogDisplayUnit(ingredient?.unit || "ед."))} <small>из ${decimal(catalogDisplayQuantity(available,ingredient?.unit || 'кг'), 3)}</small></b></div>`;
   }).join("");
 }
 
@@ -6706,7 +6752,7 @@ function saveProduction() {
   if (!recipe) return;
   const shortage = stockRecipeComponents(recipe).find((component) => {
     const ingredient = componentSource(component);
-    return !ingredient || componentGross(component) / 1000 * quantity > availableStock(ingredient);
+    return !ingredient || storedComponentQuantity(component,componentGross(component) / 1000 * quantity) > availableStock(ingredient);
   });
   if (shortage) {
     showToast(`Недостаточно «${ingredientById(shortage.ingredientId)?.name || "ингредиента"}» для производства`);
@@ -6715,7 +6761,7 @@ function saveProduction() {
   const total = recipeCost(recipe) * quantity;
   stockRecipeComponents(recipe).forEach((component) => {
     const ingredient = componentSource(component);
-    ingredient.stock -= componentGross(component) / 1000 * quantity;
+    ingredient.stock -= storedComponentQuantity(component,componentGross(component) / 1000 * quantity);
   });
   saveIngredients();
   addDocument("production", {
@@ -6725,7 +6771,7 @@ function saveProduction() {
     quantity,
     total,
     description: `${recipe.name} · ${quantity} порц. · готово ${finishedStock(recipe.id) + quantity} порц.`,
-    items: stockRecipeComponents(recipe).map((component) => ({ ingredientId: component.ingredientId, quantity: componentGross(component) / 1000 * quantity }))
+    items: stockRecipeComponents(recipe).map((component) => ({ ingredientId: component.ingredientId, quantity: storedComponentQuantity(component,componentGross(component) / 1000 * quantity) }))
   });
   $("#productionModal").classList.add("hidden");
   renderAll();
@@ -6857,9 +6903,11 @@ function openInventoryDocument(inventoryId) {
 
 function inventoryItemInfo(item) {
   const entity = logisticsItem(item.itemId);
+  const storageUnit = item.unit || entity?.unit || "ед.";
   return {
     name: item.name || entity?.name || "Позиция",
-    unit: item.unit || entity?.unit || "ед.",
+    unit: catalogDisplayUnit(storageUnit),
+    storageUnit,
     category: item.lotId ? "Раздача" : item.category || entity?.category || ""
   };
 }
@@ -6878,7 +6926,7 @@ function inventoryMovementCell(item, index, field, bucket, monetary = false) {
   const summary = item.movementSummary;
   const value = summary?.available ? summary[field] : null;
   if (value == null) return '<span class="inventory-muted">—</span>';
-  const label = monetary ? money(value) : decimal(value, 3);
+  const label = monetary ? money(value) : decimal(catalogDisplayQuantity(value,inventoryItemInfo(item).storageUnit), 3);
   if (!summary.entries?.some(entry => entry.bucket === bucket)) return label;
   const titles = { incoming: "Поступления", outgoing: "Расход", writeoff: "Списания", adjustment: "Корректировки" };
   return `<button type="button" class="inventory-movement-link" data-inventory-movement="${index}" data-movement-bucket="${bucket}" aria-label="${escapeHtml(`${titles[bucket]}: ${inventoryItemInfo(item).name}`)}">${label}${uiIcon("chevron")}</button>`;
@@ -6890,18 +6938,19 @@ function renderInventoryCountTable(inventory, editable) {
   const cells = inventory.items.map((item, index) => {
     const entity = inventoryItemInfo(item);
     const summary = item.movementSummary;
-    const actual = item.actual == null ? "" : Number(Number(item.actual).toFixed(3));
+    const actual = item.actual == null ? "" : Number(catalogDisplayQuantity(item.actual,entity.storageUnit).toFixed(3));
+    const book = catalogDisplayQuantity(item.book,entity.storageUnit);
     const cell = (label, html, className = "") => `<td data-label="${label}" class="${className}">${html}</td>`;
-    return `<tr class="inventory-count-row" data-inventory-item="${escapeHtml(String(item.itemId))}" data-book-stock="${Number(item.book || 0)}" data-unit-cost="${Number(item.unitCost || 0)}">
+    return `<tr class="inventory-count-row" data-inventory-item="${escapeHtml(String(item.itemId))}" data-book-stock="${book}" data-unit-cost="${catalogDisplayPrice(item.unitCost || 0,entity.storageUnit)}">
       <th scope="row" class="inventory-item-name"><strong>${escapeHtml(entity.name)}</strong><small>${escapeHtml(entity.category)} · ${escapeHtml(entity.unit)}</small></th>
       ${!serving ? cell("Последняя проверка", escapeHtml(inventoryDateLabel(summary?.lastCountAt)), "inventory-last-count")
-        + cell("Нач. остаток", summary?.available ? decimal(summary.opening, 3) : "—")
+        + cell("Нач. остаток", summary?.available ? decimal(catalogDisplayQuantity(summary.opening,entity.storageUnit), 3) : "—")
         + cell("Поступления", inventoryMovementCell(item, index, "incoming", "incoming"))
         + cell("Расход", inventoryMovementCell(item, index, "outgoing", "outgoing"))
         + cell("Списано", inventoryMovementCell(item, index, "writtenOff", "writeoff"))
         + cell("Списано, сом", inventoryMovementCell(item, index, "writtenOffCost", "writeoff", true))
         + cell("Корректировки", inventoryMovementCell(item, index, "adjustments", "adjustment")) : ""}
-      ${cell("Учётный остаток", `<strong>${decimal(item.book, 3)}</strong>`, "inventory-book-cell")}
+      ${cell("Учётный остаток", `<strong>${decimal(book, 3)}</strong>`, "inventory-book-cell")}
       ${cell("Факт. остаток", `<input class="inventory-actual" type="number" inputmode="decimal" min="0" step="0.001" value="${actual}" placeholder="Введите" aria-label="${escapeHtml(`Фактический остаток: ${entity.name}, ${entity.unit}`)}" ${editable ? "" : "readonly"}>`, "inventory-actual-cell")}
       ${cell("Сумма факта", '<span class="inventory-actual-value">—</span>')}
       ${cell("Разница", '<strong class="inventory-diff">—</strong>')}
@@ -6942,10 +6991,14 @@ function filterInventoryCount(keepEditing = false) {
 function inventoryDocumentRows(inventory) {
   const inputs = currentInventoryId === inventory.id ? new Map([...document.querySelectorAll("#inventoryCountList .inventory-count-row")].map(row => [row.dataset.inventoryItem, row.querySelector(".inventory-actual").value])) : new Map();
   return inventory.items.map(item => {
+    const info = inventoryItemInfo(item);
     const raw = inputs.has(String(item.itemId)) ? inputs.get(String(item.itemId)) : item.actual;
-    const actual = raw == null || raw === "" ? null : Number(raw);
-    const difference = inventoryVariance(actual, item.book);
-    return { ...item, ...inventoryItemInfo(item), actual, difference, actualValue: actual == null ? null : actual * Number(item.unitCost || 0), differenceValue: difference == null ? null : difference * Number(item.unitCost || 0) };
+    const storedActual = raw == null || raw === "" ? null : inputs.has(String(item.itemId)) ? catalogStoredQuantity(Number(raw),info.storageUnit) : Number(raw);
+    const actual = storedActual == null ? null : catalogDisplayQuantity(storedActual,info.storageUnit);
+    const book = catalogDisplayQuantity(item.book,info.storageUnit);
+    const unitCost = catalogDisplayPrice(item.unitCost || 0,info.storageUnit);
+    const difference = inventoryVariance(actual, book);
+    return { ...item, ...info, book, unitCost, actual, difference, actualValue: actual == null ? null : actual * unitCost, differenceValue: difference == null ? null : difference * unitCost };
   });
 }
 
@@ -6965,11 +7018,11 @@ function openInventoryMovement(index, bucket) {
   let cost = 0;
   let knownCost = true;
   $("#inventoryMovementBody").innerHTML = `<div class="inventory-movement-table-wrap"><table><thead><tr><th>Дата</th><th>Операция</th><th>Количество</th><th>Стоимость</th><th>Сотрудник</th></tr></thead><tbody>${entries.map(entry => {
-    quantity += Number(entry.quantity || 0);
+    quantity += catalogDisplayQuantity(entry.quantity,entity.storageUnit);
     if (entry.cost == null) knownCost = false;
     else cost += Number(entry.cost);
     const document = entry.documentNumber && entry.documentNumber !== "POS" ? entry.documentNumber : "";
-    return `<tr><td>${escapeHtml(inventoryDateLabel(entry.date))}</td><td><strong>${escapeHtml(types[entry.movementType] || titles[bucket])}${document ? ` · ${escapeHtml(document)}` : ""}</strong>${entry.dishName ? `<small>${escapeHtml(entry.dishName)}</small>` : ""}</td><td>${decimal(entry.quantity, 3)} ${escapeHtml(entity.unit)}</td><td>${entry.cost == null ? "—" : money(entry.cost)}</td><td>${escapeHtml(entry.actor || "—")}</td></tr>`;
+    return `<tr><td>${escapeHtml(inventoryDateLabel(entry.date))}</td><td><strong>${escapeHtml(types[entry.movementType] || titles[bucket])}${document ? ` · ${escapeHtml(document)}` : ""}</strong>${entry.dishName ? `<small>${escapeHtml(entry.dishName)}</small>` : ""}</td><td>${decimal(catalogDisplayQuantity(entry.quantity,entity.storageUnit), 3)} ${escapeHtml(entity.unit)}</td><td>${entry.cost == null ? "—" : money(entry.cost)}</td><td>${escapeHtml(entry.actor || "—")}</td></tr>`;
   }).join("")}</tbody></table></div><footer><span>${entries.length} ${pluralRu(entries.length, "операция", "операции", "операций")}</span><strong>${decimal(quantity, 3)} ${escapeHtml(entity.unit)}</strong><strong>${knownCost ? money(cost) : "Стоимость не сохранена"}</strong></footer>`;
   const dialog = $("#inventoryMovementDialog");
   if (!dialog.open) dialog.showModal();
@@ -6982,7 +7035,7 @@ async function exportInventoryDocument() {
   const button = $("#exportInventoryButton");
   button.disabled = true;
   try {
-    const items = inventoryDocumentRows(inventory).map(item => ({ itemId: item.itemId, actual: item.actual }));
+    const items = inventoryDocumentRows(inventory).map(item => ({ itemId: item.itemId, actual: item.actual == null ? null : catalogStoredQuantity(item.actual,item.storageUnit) }));
     if (items.some(item => item.actual != null && (!Number.isFinite(item.actual) || item.actual < 0))) { showToast("Проверьте фактические остатки"); return; }
     const report = await AshkanaApi.exportInventory(inventory.id, ["counting", "returned"].includes(inventory.status) ? items : undefined);
     const bytes = Uint8Array.from(atob(report.xlsx), character => character.charCodeAt(0));
@@ -7001,12 +7054,13 @@ function inventoryPrintHtml(inventory) {
   const serving = inventory.scope === "serving";
   let surplus = 0, shortage = 0;
   rows.forEach(item => { if (item.differenceValue > 0) surplus += item.differenceValue; else if (item.differenceValue < 0) shortage -= item.differenceValue; });
-  const quantity = value => value == null ? "—" : decimal(value, 3);
+  const quantity = (value, unit) => value == null ? "—" : decimal(catalogDisplayQuantity(value,unit), 3);
+  const displayedQuantity = value => value == null ? "—" : decimal(value, 3);
   const amount = value => value == null ? "—" : money(value);
   const heading = ["Наименование", "Ед.", ...(!serving ? ["Нач. остаток", "Приход", "Расход", "Списано", "Корректировки"] : []), "Учёт", "Факт", "Сумма факта", "Разница", "Разница, сом"];
   return `<!doctype html><html lang="ru"><meta charset="utf-8"><title>${escapeHtml(inventory.number)} · Oimo</title><style>@page{size:A4 landscape;margin:12mm}body{font:11px Arial,sans-serif;color:#302b32}h1{font-size:20px;margin-bottom:8px}p{line-height:1.5}table{width:100%;border-collapse:collapse;margin-top:20px}th,td{padding:7px 5px;border-bottom:1px solid #ded8dc;text-align:right}th:first-child,td:first-child{text-align:left}thead{display:table-header-group}th{background:#f1e9f0}tr{break-inside:avoid}footer{margin-top:20px;display:flex;gap:30px;justify-content:flex-end}.note{color:#716a73;font-size:10px}</style><body><h1>${escapeHtml(inventory.number)} · Инвентаризация</h1><p>${escapeHtml(branchById(inventory.branchId)?.name || "Точка")} · ${escapeHtml(inventoryDateLabel(inventory.countedAt || inventory.createdAt))}<br>Ответственный: ${escapeHtml(inventory.responsible || "—")} · ${escapeHtml(inventoryStatusLabel(inventory.status))}</p><table><thead><tr>${heading.map(text => `<th>${text}</th>`).join("")}</tr></thead><tbody>${rows.map(item => {
     const s = item.movementSummary?.available ? item.movementSummary : {};
-    const values = [item.name, item.unit, ...(!serving ? [quantity(s.opening), quantity(s.incoming), quantity(s.outgoing), quantity(s.writtenOff), quantity(s.adjustments)] : []), quantity(item.book), quantity(item.actual), amount(item.actualValue), quantity(item.difference), amount(item.differenceValue)];
+    const values = [item.name, item.unit, ...(!serving ? [quantity(s.opening,item.storageUnit), quantity(s.incoming,item.storageUnit), quantity(s.outgoing,item.storageUnit), quantity(s.writtenOff,item.storageUnit), quantity(s.adjustments,item.storageUnit)] : []), displayedQuantity(item.book), displayedQuantity(item.actual), amount(item.actualValue), displayedQuantity(item.difference), amount(item.differenceValue)];
     return `<tr>${values.map(value => `<td>${escapeHtml(String(value))}</td>`).join("")}</tr>`;
   }).join("")}</tbody></table><p class="note">Подсчитано: ${rows.filter(item => item.actual != null).length} из ${rows.length}. ${escapeHtml($("#inventoryHistoryNote").textContent.replace("Значения со стрелкой открывают расшифровку.", ""))}</p><footer><span>Излишки: <b>${money(surplus)}</b></span><span>Недостача: <b>${money(shortage)}</b></span><span>Итого: <b>${money(surplus - shortage)}</b></span></footer></body></html>`;
 }
@@ -7027,7 +7081,7 @@ function syncInventoryCount(inventory) {
     const item = inventory.items.find((entry) => String(entry.itemId) === row.dataset.inventoryItem);
     if (!item) return;
     const raw = row.querySelector(".inventory-actual").value.trim();
-    item.actual = raw === "" ? null : Math.max(0, Number(raw));
+    item.actual = raw === "" ? null : catalogStoredQuantity(Math.max(0, Number(raw)),inventoryItemInfo(item).storageUnit);
   });
   inventory.comment = $("#inventoryComment").value.trim();
 }
@@ -7038,7 +7092,8 @@ function updateInventoryDifference() {
   const inventory = inventoryById(currentInventoryId);
   document.querySelectorAll(".inventory-count-row").forEach((row) => {
     const item = inventory?.items.find((entry) => String(entry.itemId) === row.dataset.inventoryItem);
-    const unit = item?.unit || stockEntityById(row.dataset.inventoryItem)?.unit || "";
+    const storageUnit = item?.unit || stockEntityById(row.dataset.inventoryItem)?.unit || "";
+    const unit = catalogDisplayUnit(storageUnit);
     const book = Number(row.dataset.bookStock || 0);
     const raw = row.querySelector(".inventory-actual").value.trim();
     const differenceElement = row.querySelector(".inventory-diff");
@@ -7924,7 +7979,7 @@ $("#addDirectOrderItemButton").addEventListener("click", () => {
   if (!entity) return;
   const branchId = $("#directOrderBranch").value;
   const supplier = supplierById($("#directOrderSupplier").value);
-  directOrderDraftItems.push({ itemId: entity.id, quantity: 1, price: directSupplierPrice(supplier, branchId, entity.id) });
+  directOrderDraftItems.push({ itemId: entity.id, quantity: catalogStoredQuantity(1,entity.unit), price: directSupplierPrice(supplier, branchId, entity.id) });
   renderDirectOrderItemsEditor();
   updateDirectOrderCalculation();
 });
@@ -7942,7 +7997,7 @@ $("#directOrderItemsEditor").addEventListener("change", (event) => {
   const row = event.target.closest(".direct-order-item-row");
   const branchId = $("#directOrderBranch").value;
   const supplier = supplierById($("#directOrderSupplier").value);
-  row.querySelector(".direct-order-item-price").value = directSupplierPrice(supplier, branchId, event.target.value);
+  row.querySelector(".direct-order-item-price").value = catalogDisplayPrice(directSupplierPrice(supplier, branchId, event.target.value),logisticsItem(event.target.value)?.unit);
   updateDirectOrderCalculation();
 });
 $("#directOrderItemsEditor").addEventListener("click", (event) => {
@@ -7968,7 +8023,7 @@ $("#addPointTransferItemButton").addEventListener("click", () => {
   const entities = allStockSources();
   const entity = entities.find((entry) => !usedIds.has(entry.id) && branchStock(sourceBranchId, entry.id) > 0) || entities.find((entry) => !usedIds.has(entry.id)) || entities[0];
   if (!entity) return;
-  pointTransferDraftItems.push({ itemId: entity.id, quantity: 1 });
+  pointTransferDraftItems.push({ itemId: entity.id, quantity: catalogStoredQuantity(1,entity.unit||'шт') });
   renderPointTransferItemsEditor();
   updatePointTransferCalculation();
 });
@@ -8222,7 +8277,10 @@ function openSupplyEdit(id) {
   $("#supplyReceivedAt").value = Number.isNaN(received.getTime()) ? "" : new Date(received.getTime() - received.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   $("#supplyInvoiceNumber").value = supply.invoiceNumber || "";
   $("#supplyComment").value = supply.comment || "";
-  supplyDraftItems = (supply.items || []).map((item) => ({ itemId: String(item.itemId), packingId: "base", quantity: Number(item.quantity || 0), price: Number(item.price || 0) }));
+  supplyDraftItems = (supply.items || []).map((item) => {
+    const entity = stockEntityById(item.itemId);
+    return { itemId: String(item.itemId), packingId: "base", quantity: catalogDisplayQuantity(Number(item.quantity || 0), entity?.unit || "шт"), price: Number(item.price || 0) };
+  });
   if (!supplyDraftItems.length) supplyDraftItems = [{ itemId: "", packingId: "base", quantity: 0, price: 0 }];
   supplyDraftPayments = [];
   $("#supplyModalTitle").textContent = `Редактирование ${supply.number}`;
@@ -8264,7 +8322,7 @@ $("#supplyItemsEditor").addEventListener("change", (event) => {
     return;
   }
   if (event.target.matches(".supply-item-package") && entity) {
-    row.querySelector(".supply-item-price").setAttribute("aria-label", `Цена за 1 ${entity.unit}`);
+    row.querySelector(".supply-item-price").setAttribute("aria-label", `Цена за 1 ${catalogDisplayUnit(entity.unit)}`);
   }
   updateSupplyCalculation();
 });
@@ -8673,7 +8731,7 @@ function openSupplyDetails(id) {
   const received = new Date(supply.receivedAt || supply.createdAt);
   const receivedLabel = Number.isNaN(received.getTime()) ? '—' : received.toLocaleString('ru-RU');
   const branch = branchById(supply.branchId);
-  supplyDetails.innerHTML = `<header><div><p class="supply-details-eyebrow">Поставка · ${escapeHtml(branch?.name || 'Заведение')}</p><h2>${escapeHtml(supply.number)} · ${escapeHtml(supply.supplier)}</h2></div><button type="button" data-close-supply class="icon-button" aria-label="Закрыть">×</button></header><div class="supply-details-meta"><div><span>Дата приёмки</span><strong>${escapeHtml(receivedLabel)}</strong></div><div><span>Накладная</span><strong>${escapeHtml(supply.invoiceNumber || 'Без номера')}</strong></div><div><span>Принял</span><strong>${escapeHtml(supply.receivedBy || supply.createdBy || '—')}</strong></div></div>${currentRole === 'owner' ? `<button type="button" class="secondary-action supply-details-edit" data-edit-supply="${escapeHtml(supply.id)}">Редактировать поставку</button>` : ''}<section class="supply-details-items"><header><h3>Состав</h3><span>${(supply.items || []).length} ${pluralRu((supply.items || []).length, 'позиция', 'позиции', 'позиций')}</span></header><div class="supply-detail-items">${(supply.items || []).map(i=>`<div><span><strong>${escapeHtml(logisticsItem(i.itemId)?.name || i.itemId)}</strong><small>${Number(i.quantity).toLocaleString('ru-RU')} × ${money(i.price)}</small></span><strong>${money(Number(i.quantity || 0) * Number(i.price || 0))}</strong></div>`).join('') || '<p>Позиции не указаны</p>'}</div><footer><span>Итого</span><strong>${money(supply.total || 0)}</strong></footer></section><section class="supply-details-payments"><header><h3>Оплата</h3><strong>${supplyPaymentStatusLabel(supply.paymentStatus)}</strong></header><div class="supply-details-totals"><div><span>Оплачено</span><strong>${money(supply.paidTotal || 0)}</strong></div><div><span>Долг</span><strong>${money(debt)}</strong></div></div>${(supply.payments || []).map(p=>`<article class="supply-payment-history"><div><strong>${money(p.amount)}</strong><span>${escapeHtml(financeState.accounts.find(a=>a.id===p.accountId)?.name || '')}</span><small>${escapeHtml(new Date(p.occurredAt).toLocaleString('ru-RU'))}</small>${p.reversedAt ? `<small class="supply-payment-reversed">Отменён ${escapeHtml(new Date(p.reversedAt).toLocaleString('ru-RU'))} · ${escapeHtml(p.reversedBy)}<br>${escapeHtml(p.reversalReason)}</small>` : ''}</div>${currentRole === 'owner' && p.id && !p.reversedAt ? `<button type="button" class="icon-button" data-reverse-payment="${escapeHtml(p.id)}" title="Отменить оплату" aria-label="Отменить оплату ${money(p.amount)}">${uiIcon('arrow')}</button>` : ''}</article>`).join('') || '<p class="supply-details-empty">Оплат пока нет</p>'}<section data-payment-reversal hidden></section>${paymentForm}</section>`;
+  supplyDetails.innerHTML = `<header><div><p class="supply-details-eyebrow">Поставка · ${escapeHtml(branch?.name || 'Заведение')}</p><h2>${escapeHtml(supply.number)} · ${escapeHtml(supply.supplier)}</h2></div><button type="button" data-close-supply class="icon-button" aria-label="Закрыть">×</button></header><div class="supply-details-meta"><div><span>Дата приёмки</span><strong>${escapeHtml(receivedLabel)}</strong></div><div><span>Накладная</span><strong>${escapeHtml(supply.invoiceNumber || 'Без номера')}</strong></div><div><span>Принял</span><strong>${escapeHtml(supply.receivedBy || supply.createdBy || '—')}</strong></div></div>${currentRole === 'owner' ? `<button type="button" class="secondary-action supply-details-edit" data-edit-supply="${escapeHtml(supply.id)}">Редактировать поставку</button>` : ''}<section class="supply-details-items"><header><h3>Состав</h3><span>${(supply.items || []).length} ${pluralRu((supply.items || []).length, 'позиция', 'позиции', 'позиций')}</span></header><div class="supply-detail-items">${(supply.items || []).map(i=>{const unit=logisticsItem(i.itemId)?.unit||'шт';return `<div><span><strong>${escapeHtml(logisticsItem(i.itemId)?.name || i.itemId)}</strong><small>${catalogDisplayQuantity(i.quantity,unit).toLocaleString('ru-RU')} ${escapeHtml(catalogDisplayUnit(unit))} × ${money(catalogDisplayPrice(i.price,unit))} / ${escapeHtml(catalogDisplayUnit(unit))}</small></span><strong>${money(Number(i.quantity || 0) * Number(i.price || 0))}</strong></div>`}).join('') || '<p>Позиции не указаны</p>'}</div><footer><span>Итого</span><strong>${money(supply.total || 0)}</strong></footer></section><section class="supply-details-payments"><header><h3>Оплата</h3><strong>${supplyPaymentStatusLabel(supply.paymentStatus)}</strong></header><div class="supply-details-totals"><div><span>Оплачено</span><strong>${money(supply.paidTotal || 0)}</strong></div><div><span>Долг</span><strong>${money(debt)}</strong></div></div>${(supply.payments || []).map(p=>`<article class="supply-payment-history"><div><strong>${money(p.amount)}</strong><span>${escapeHtml(financeState.accounts.find(a=>a.id===p.accountId)?.name || '')}</span><small>${escapeHtml(new Date(p.occurredAt).toLocaleString('ru-RU'))}</small>${p.reversedAt ? `<small class="supply-payment-reversed">Отменён ${escapeHtml(new Date(p.reversedAt).toLocaleString('ru-RU'))} · ${escapeHtml(p.reversedBy)}<br>${escapeHtml(p.reversalReason)}</small>` : ''}</div>${currentRole === 'owner' && p.id && !p.reversedAt ? `<button type="button" class="icon-button" data-reverse-payment="${escapeHtml(p.id)}" title="Отменить оплату" aria-label="Отменить оплату ${money(p.amount)}">${uiIcon('arrow')}</button>` : ''}</article>`).join('') || '<p class="supply-details-empty">Оплат пока нет</p>'}<section data-payment-reversal hidden></section>${paymentForm}</section>`;
   supplyDetails.querySelector('[data-close-supply]').onclick = ()=>supplyDetails.close();
   supplyDetails.querySelectorAll('[data-reverse-payment]').forEach(button => {
     button.onclick = () => openSupplyPaymentReversal(supply, button.dataset.reversePayment, accounts);

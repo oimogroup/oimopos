@@ -60,6 +60,11 @@ def _money(value):
     return float(Decimal(str(value or 0)))
 
 
+def _kilograms(value):
+    number = _number(value)
+    return number / 1000 if number is not None else None
+
+
 def filename(count):
     return f'техкарты-{count}.xlsx'
 
@@ -70,7 +75,7 @@ def workbook(recipes, preparations, ingredients_by_id):
         items.append({**recipe, 'kind': 'техкарта'})
     for preparation in preparations:
         items.append({**preparation, 'kind': 'полуфабрикат'})
-    rows = [['Технологические карты и полуфабрикаты'], ['Всего позиций', len(items)], [], ['№', 'Вид', 'Наименование', 'Категория', 'Цех', 'Выход, г', 'Цена продажи', 'Компонентов']]
+    rows = [['Технологические карты и полуфабрикаты'], ['Всего позиций', len(items)], [], ['№', 'Вид', 'Наименование', 'Категория', 'Цех', 'Выход, кг', 'Цена продажи', 'Компонентов']]
     header_row = len(rows)
     for index, item in enumerate(items, 1):
         components = item.get('components', []) or []
@@ -80,14 +85,14 @@ def workbook(recipes, preparations, ingredients_by_id):
             item.get('name', ''),
             item.get('category', ''),
             item.get('station', ''),
-            _number(item.get('yield')),
+            _kilograms(item.get('yield')),
             _money(item.get('price')),
             len(components),
         ])
     data_end = len(rows)
     sheets = [('Техкарты', _sheet(rows, header_row, data_end, {6}, [6, 16, 40, 20, 20, 12, 16, 12]))]
 
-    rows = [['Состав'], [], ['Карта', 'Вид', 'Категория', 'Ингредиент', 'Брутто', 'Нетто', 'Ед.', 'Себестоимость, ед.', 'Сумма строки', 'Цех', 'Выход', 'Цена продажи', 'Процесс', 'Используется в', 'Масса нетто г', 'Масса штуки г']]
+    rows = [['Состав'], [], ['Карта', 'Вид', 'Категория', 'Ингредиент', 'Брутто', 'Нетто', 'Ед.', 'Себестоимость, ед.', 'Сумма строки', 'Цех', 'Выход, кг', 'Цена продажи', 'Процесс', 'Используется в', 'Масса нетто кг', 'Масса штуки кг']]
     header_row = len(rows)
     data_end = header_row
     for index, item in enumerate(items, 1):
@@ -96,26 +101,29 @@ def workbook(recipes, preparations, ingredients_by_id):
         for component in item.get('components', []) or []:
             source_id = 'preparation:' + str(component['preparationId']) if component.get('preparationId') is not None else str(component.get('ingredientId'))
             ingredient = ingredients_by_id.get(source_id, {})
-            unit = ingredient.get('unit', '')
+            raw_unit = ingredient.get('unit', '')
+            unit = {'г': 'кг', 'мл': 'л'}.get(raw_unit, raw_unit)
             unit_cost = _number(ingredient.get('averageCost'))
+            if unit_cost is not None and raw_unit in {'г', 'мл'}:
+                unit_cost *= 1000
             line_cost = (unit_cost or Decimal(0)) * _number(component.get('gross') or 0) / 1000
             rows.append([
                 card_name,
                 kind,
                 item.get('category', ''),
                 ingredient.get('name', str(component.get('ingredientId', ''))),
-                _number(component.get('gross') or 0) / (1000 if unit == 'шт' else 1),
-                _number(component.get('net') or 0) / (1000 if unit == 'шт' else 1),
-                {'кг': 'г', 'л': 'мл'}.get(unit, unit),
-                unit_cost / 1000 if unit_cost is not None and unit != 'шт' else unit_cost,
+                _number(component.get('gross') or 0) / 1000,
+                _number(component.get('net') or 0) / 1000,
+                unit,
+                unit_cost,
                 _money(line_cost),
                 item.get('station', ''),
-                _number(item.get('yield')),
+                _kilograms(item.get('yield')),
                 _number(item.get('price')),
                 item.get('process', ''),
                 item.get('usedIn', ''),
-                _number(component.get('netWeightGrams')),
-                _number(component.get('pieceWeightGrams') or ingredient.get('pieceWeightGrams')),
+                _number(component.get('netWeightGrams')) / 1000 if component.get('netWeightGrams') is not None else None,
+                _number(component.get('pieceWeightGrams') or ingredient.get('pieceWeightGrams')) / 1000 if component.get('pieceWeightGrams') or ingredient.get('pieceWeightGrams') else None,
             ])
             data_end += 1
     sheets.append(('Состав', _sheet(rows, header_row, data_end, {7, 8}, [40, 12, 40, 40, 12, 12, 10, 16, 16])))

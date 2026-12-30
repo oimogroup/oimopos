@@ -62,6 +62,9 @@ def build_report(state, inventory_id, items=None):
     for item in inventory.get('items', []):
         item_id = str(item['itemId'])
         entity = catalog.get(item_id, {})
+        unit = item.get('unit') or entity.get('unit') or ''
+        factor = Decimal('0.001') if unit in {'г', 'мл'} else Decimal('1')
+        display_unit = {'г': 'кг', 'мл': 'л'}.get(unit, unit)
         summary = item.get('movementSummary') or {}
         available = summary.get('available') is True
         actual = actuals.get(item_id, _number(item.get('actual')))
@@ -69,19 +72,29 @@ def build_report(state, inventory_id, items=None):
         difference = None if actual is None or book is None else Decimal(str(variance(actual, book)))
         row = {
             'itemId': item_id, 'name': item.get('name') or entity.get('name') or item_id,
-            'unit': item.get('unit') or entity.get('unit') or '',
+            'unit': display_unit,
             'lastCountAt': summary.get('lastCountAt') if available else None,
-            'historyAvailable': available, 'book': book, 'unitCost': cost,
+            'historyAvailable': available, 'book': book * factor if book is not None else None,
+            'unitCost': cost / factor if cost is not None else None,
             'bookCost': _product(book, cost), 'actual': actual,
-            'actualCost': _product(actual, cost), 'variance': difference,
+            'actualCost': _product(actual, cost),
+            'variance': difference,
             'varianceCost': _product(difference, cost),
         }
+        row['actual'] = actual * factor if actual is not None else None
+        row['variance'] = difference * factor if difference is not None else None
         for key in ('opening', 'incoming', 'outgoing', 'writtenOff', 'writtenOffCost', 'adjustments'):
-            row[key] = _number(summary.get(key)) if available else None
+            value = _number(summary.get(key)) if available else None
+            row[key] = value * factor if value is not None and key != 'writtenOffCost' else value
         rows.append(row)
         if available:
             for entry in summary.get('entries', []):
-                movements.append({**entry, 'name': row['name'], 'unit': row['unit']})
+                movement = {**entry, 'name': row['name'], 'unit': row['unit']}
+                quantity = _number(entry.get('quantity'))
+                unit_cost = _number(entry.get('unitCost'))
+                movement['quantity'] = quantity * factor if quantity is not None else None
+                movement['unitCost'] = unit_cost / factor if unit_cost is not None else None
+                movements.append(movement)
     surplus = sum((row['varianceCost'] for row in rows if row['varianceCost'] is not None and row['varianceCost'] > 0), Decimal(0))
     shortage = -sum((row['varianceCost'] for row in rows if row['varianceCost'] is not None and row['varianceCost'] < 0), Decimal(0))
     branch = next((b for b in state.get('branches', []) if str(b.get('id')) == str(inventory.get('branchId'))), {})
