@@ -580,7 +580,7 @@ def production_context(state, branch_id):
         except WorkspaceError:
             requirements = {}
         portions = min((_stock(state, branch_id, key) / amount for key, amount in requirements.items() if amount > 0), default=0)
-        recipes.append({"id": recipe["id"], "name": recipe["name"], "yield": recipe.get("yield", 0),
+        recipes.append({"id": recipe["id"], "name": recipe["name"], "yield": recipe.get("yield", 0), "yieldUnit": recipe.get("yieldUnit", "кг"),
                         "maxWeight": max(0, floor(portions * _number(recipe.get("yield")) + 1e-8) / 1000)})
     batches = []
     for batch in state.get("logisticsState", {}).get("batches", []):
@@ -789,7 +789,7 @@ def visible_state(state: dict[str, Any], user: dict[str, Any]) -> dict[str, Any]
         output["stations"] = []
         output["ingredientCategories"] = []
         output["recipes"] = [
-            {key: recipe.get(key) for key in ("id", "name", "category", "price", "yield", "color", "image", "station", "availableToOrder", "availableLots", "groupName", "variantName", "parentId", "portionSize", "portionUnit", "modifierSetIds", "noDiscount")}
+            {key: recipe.get(key) for key in ("id", "name", "category", "price", "yield", "yieldUnit", "color", "image", "station", "availableToOrder", "availableLots", "groupName", "variantName", "parentId", "portionSize", "portionUnit", "modifierSetIds", "noDiscount")}
             for recipe in output["recipes"]
             if recipe.get("is_active", True)
         ]
@@ -1408,8 +1408,11 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
         category = str(payload.get("category", "Без категории")).strip() or "Без категории"
         station = str(payload.get("station", "Кухня")).strip()
         output_yield = _number(payload.get("yield"))
-        _require(name and station and output_yield > 0, "Укажите название, цех и выход полуфабриката")
         preparation = _find(preparations, payload.get("id"))
+        yield_unit = str(payload.get("yieldUnit", preparation.get("yieldUnit", "кг") if preparation else "кг"))
+        yield_manual = bool(payload.get("yieldManual", preparation.get("yieldManual", False) if preparation else False))
+        _require(name and station and output_yield > 0, "Укажите название, цех и выход полуфабриката")
+        _require(yield_unit in {"кг", "л"}, "Единица выхода полуфабриката должна быть кг или л")
         _require(
             not any(entry is not preparation and str(entry.get("name", "")).lower() == name.lower() for entry in preparations),
             "Полуфабрикат с таким названием уже существует",
@@ -1435,7 +1438,7 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
             components.append({**{key: raw[key] for key in ("netWeightGrams", "pieceWeightGrams", "method") if key in raw}, **identity, "gross": gross, "net": net})
         _require(components, "Добавьте хотя бы один ингредиент")
         candidate_id = str(preparation["id"] if preparation else payload.get("id") or f"pf-{uuid4().hex[:10]}")
-        candidate = {"id": candidate_id, "name": name, "yield": output_yield, "components": components}
+        candidate = {"id": candidate_id, "name": name, "yield": output_yield, "yieldUnit": yield_unit, "yieldManual": yield_manual, "components": components}
         candidate_state = {**state, "preparations": [row for row in preparations if str(row["id"]) != candidate_id] + [candidate]}
         try:
             leaves = flatten_composition(candidate_state, candidate, (candidate_id,), strict=True)
@@ -1456,6 +1459,8 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
             "category": category,
             "station": station,
             "yield": output_yield,
+            "yieldUnit": yield_unit,
+            "yieldManual": yield_manual,
             "process": str(payload.get("process", "")).strip(),
             "usedIn": str(payload.get("usedIn", "")).strip(),
             "components": components,
@@ -1574,6 +1579,10 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
         collection_name = {"ingredient.upsert": "ingredients", "product.upsert": "products", "recipe.upsert": "recipes"}[action]
         collection = state[collection_name]
         entry = _find(collection, payload.get("id"))
+        yield_unit = str(payload.get("yieldUnit", entry.get("yieldUnit", "кг") if entry and collection_name == "recipes" else "кг"))
+        yield_manual = bool(payload.get("yieldManual", entry.get("yieldManual", False) if entry and collection_name == "recipes" else False))
+        if collection_name == "recipes":
+            _require(yield_unit in {"кг", "л"}, "Единица выхода техкарты должна быть кг или л")
         name = str(payload.get("name", "")).strip()
         _require(name, "Укажите название")
         if entry is None:
@@ -1658,7 +1667,7 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
             _require(output_yield > 0, "Укажите выход готового блюда")
             station = str(payload.get("station", "")).strip()
             _require(station, "Укажите цех приготовления")
-            entry.update({"name": name, "category": str(payload.get("category", "Без категории")), "station": station, "price": _number(payload.get("price")), "yield": output_yield, "color": str(payload.get("color", entry.get("color", "#6549d5"))), "components": components, "is_active": bool(payload.get("is_active", True))})
+            entry.update({"name": name, "category": str(payload.get("category", "Без категории")), "station": station, "price": _number(payload.get("price")), "yield": output_yield, "yieldUnit": yield_unit, "yieldManual": yield_manual, "color": str(payload.get("color", entry.get("color", "#6549d5"))), "components": components, "is_active": bool(payload.get("is_active", True))})
         if collection_name != "ingredients" and "portionSize" in payload:
             entry.update({"portionSize": payload["portionSize"], "portionUnit": payload.get("portionUnit") if payload["portionSize"] is not None else None})
         if collection_name != "ingredients":

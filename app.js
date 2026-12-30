@@ -2314,6 +2314,14 @@ function updateProductionAccess() {
 }
 function transferKilograms(weight) { return Number(weight||0).toLocaleString('ru-RU',{maximumFractionDigits:3})+' кг'; }
 function productionUnitFactor(unit,item) { return unit==='portions'?Number(item?.yield||0)/1000:1; }
+function syncProductionUnit(row,item) {
+  const select=row?.querySelector('[data-production-unit]');
+  if(!select)return;
+  const previous=select.value;
+  const label=item?.yieldUnit==='л'?'л':'кг';
+  select.innerHTML=`<option value="yield">${label}</option><option value="portions">порции / шт.</option>`;
+  select.value=previous==='portions'?'portions':'yield';
+}
 function productionSelected(row = $('#productionLines .production-line')) {
   return productionData.recipes.find(item => String(item.id) === row?.querySelector('[data-production-item]').value);
 }
@@ -2328,7 +2336,7 @@ function numberProductionRows() {
 function addProductionLine() {
   if(document.querySelectorAll('#productionLines .production-line').length>=100)return;
   const row=document.createElement('div');row.className='production-line';
-  row.innerHTML=`<div class="production-line-heading"><strong data-row-title></strong><button class="icon-button danger-button" type="button" data-remove-production aria-label="Удалить блюдо">×</button></div><label>Найти блюдо<input data-production-search type="search" placeholder="Введите название" autocomplete="off" aria-label="Поиск блюда для передачи"></label><label>Блюдо<select data-production-item required></select></label><div class="production-quantity"><label>Количество<input data-production-quantity type="number" min="0.001" step="0.001" required inputmode="decimal"></label><label>Единица<select data-production-unit><option value="kg">кг</option><option value="portions">порции / шт.</option></select></label></div>`;
+  row.innerHTML=`<div class="production-line-heading"><strong data-row-title></strong><button class="icon-button danger-button" type="button" data-remove-production aria-label="Удалить блюдо">×</button></div><label>Найти блюдо<input data-production-search type="search" placeholder="Введите название" autocomplete="off" aria-label="Поиск блюда для передачи"></label><label>Блюдо<select data-production-item required></select></label><div class="production-quantity"><label>Количество<input data-production-quantity type="number" min="0.001" step="0.001" required inputmode="decimal"></label><label>Единица<select data-production-unit><option value="yield">кг</option><option value="portions">порции / шт.</option></select></label></div>`;
   $('#productionLines').append(row);numberProductionRows();renderProductionOptions(row);row.querySelector('[data-production-search]').focus();
 }
 function renderProductionOptions(row) {
@@ -2337,6 +2345,7 @@ function renderProductionOptions(row) {
   const query=quickEntryText(row.querySelector('[data-production-search]').value);
   const entries=productionData.recipes.filter(item=>String(item.id)===selected||query.split(' ').every(word=>quickEntryText(item.name).includes(word)));
   select.innerHTML='<option value="">Выберите блюдо</option>'+entries.map(item=>`<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`).join('');select.value=selected;
+  syncProductionUnit(row,productionSelected(row));
   updateProductionQuantity();
 }
 function updateProductionQuantity() {
@@ -2415,13 +2424,13 @@ $("#productionDrawer").addEventListener("click", event => { if(event.target === 
 $('#addProductionLine').addEventListener('click',addProductionLine);
 $('#productionLines').addEventListener('click',event=>{if(!event.target.closest('[data-remove-production]'))return;event.target.closest('.production-line').remove();numberProductionRows();updateProductionQuantity();});
 $('#productionLines').addEventListener('input',updateProductionQuantity);
-$('#productionLines').addEventListener('change',event=>{if(event.target.matches('[data-production-unit]'))event.target.closest('.production-line').querySelector('[data-production-quantity]').value='';updateProductionQuantity();});
+$('#productionLines').addEventListener('change',event=>{const row=event.target.closest('.production-line');if(event.target.matches('[data-production-item]'))syncProductionUnit(row,productionSelected(row));if(event.target.matches('[data-production-unit]'))row.querySelector('[data-production-quantity]').value='';updateProductionQuantity();});
 $('#productionLines').addEventListener('input',event=>{if(event.target.matches('[data-production-search]'))renderProductionOptions(event.target.closest('.production-line'));});
 $('#productionLines').addEventListener('keydown',event=>{
   if(event.key!=='Enter'||!event.target.matches('[data-production-search]'))return;
   event.preventDefault();const row=event.target.closest('.production-line'),select=row.querySelector('[data-production-item]'),query=quickEntryText(event.target.value);
   const item=productionData.recipes.find(item=>query.split(' ').every(word=>quickEntryText(item.name).includes(word)));
-  if(item){select.value=String(item.id);updateProductionQuantity();row.querySelector('[data-production-quantity]').focus();}
+  if(item){select.value=String(item.id);syncProductionUnit(row,item);updateProductionQuantity();row.querySelector('[data-production-quantity]').focus();}
 });
 $("#posProductionForm").addEventListener("submit", savePosProduction);
 

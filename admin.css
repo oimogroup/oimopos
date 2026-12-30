@@ -1815,3 +1815,16 @@ body[data-ui=admin] #productModal .variant-artwork-title small{font-size:11px;co
 body[data-ui=admin] #productModal .variant-artwork-controls .catalog-thumb{width:64px;height:64px;flex-basis:64px}
 
 .catalog-stopped-variants{margin-top:6px;font-size:11px;color:var(--muted)}.catalog-stopped-variants summary{cursor:pointer;padding:4px 0}.catalog-stopped-variants ul{margin:4px 0;padding-left:16px;line-height:1.6}
+
+.composition-output.catalog-yield-settings {align-items:center;justify-content:flex-end;gap:10px 16px;flex-wrap:wrap}
+.composition-output.catalog-yield-settings > .catalog-calculated-field {grid-template-columns:auto 150px;}
+.catalog-yield-settings .catalog-calculated-field > small {grid-column:1/-1;}
+.catalog-editor .catalog-yield-input input {padding-right:54px;}
+.catalog-editor .catalog-yield-input select {position:absolute;right:5px;top:5px;width:47px;height:32px;padding:0 3px;border:0;border-radius:4px;color:var(--muted);background:transparent;font-size:12px;}
+.catalog-editor .catalog-yield-manual {display:flex!important;grid-template-columns:none!important;align-items:center;gap:7px;width:max-content;margin-top:20px;color:var(--muted);font-size:12px;font-weight:500;white-space:nowrap;}
+.catalog-editor .catalog-yield-manual input {width:17px;height:17px;margin:0;accent-color:var(--purple);}
+@media(max-width:700px) {
+ .composition-output.catalog-yield-settings {align-items:flex-start;justify-content:stretch;gap:8px;padding-right:0;padding-left:0;}
+ .composition-output.catalog-yield-settings > .catalog-calculated-field {width:100%;grid-template-columns:minmax(0,1fr) 130px;}
+ .catalog-editor .catalog-yield-manual {margin-top:0;}
+}

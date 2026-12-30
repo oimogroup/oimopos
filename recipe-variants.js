@@ -3,7 +3,7 @@
   let rows = [], active = 0;
   function capture() {
     syncRecipeDraftFromEditor();
-    return {...rows[active], name:el('recipeVariantName').value.trim(), portionSize:el('recipeVariantSize').value === '' ? null : Number(el('recipeVariantSize').value), portionUnit:el('recipeVariantUnit').value, price:Number(el('recipePriceInput').value || 0), yield:Number(el('recipeYieldInput').value || 0), components:structuredClone(recipeDraftComponents), ...CatalogCover.read('recipe')};
+    return {...rows[active], name:el('recipeVariantName').value.trim(), portionSize:el('recipeVariantSize').value === '' ? null : Number(el('recipeVariantSize').value), portionUnit:el('recipeVariantUnit').value, price:Number(el('recipePriceInput').value || 0), yield:Number(el('recipeYieldInput').value || 0), yieldUnit:el('recipeYieldUnit').value, yieldManual:el('recipeYieldManual').checked, components:structuredClone(recipeDraftComponents), ...CatalogCover.read('recipe')};
   }
   function options() {
     el('recipeVariantSelect').innerHTML = rows.map((r,i)=>`<option value="${i}">${escapeHtml(r.name || `Модификация ${i+1}`)}</option>`).join('');
@@ -17,7 +17,9 @@
     el('recipeVariantUnit').value=row.portionUnit || 'мл';
     el('recipePriceInput').value=row.price || 0;
     el('recipeYieldInput').value=row.yield || 0;
-    el('recipeYieldInput').dataset.auto=row.yield ? 'false' : 'true';
+    el('recipeYieldUnit').value=row.yieldUnit === 'л' ? 'л' : 'кг';
+    el('recipeYieldManual').checked=Boolean(row.yieldManual);
+    updateRecipeYieldControls();
     recipeDraftComponents=structuredClone(row.components || []);
     CatalogCover.open('recipe',row);
     renderRecipeComponentsEditor();options();
@@ -25,7 +27,7 @@
   function toggle() {el('recipeVariantsSection').classList.toggle('hidden',!el('recipeVariantsEnabled').checked);}
   function open(recipe) {
     const grouped=Boolean(recipe?.variantName);
-    rows=grouped ? [recipe,...recipes.filter(r=>String(r.parentId)===String(recipe.id))].map(r=>({...structuredClone(r),name:r.variantName,yield:Number(r.yield||0)/1000})) : [{...structuredClone(recipe || {}),id:recipe?.id || null,name:'',price:Number(el('recipePriceInput').value || 0),yield:Number(el('recipeYieldInput').value || 0),components:structuredClone(recipeDraftComponents),...CatalogCover.read('recipe')}];
+    rows=grouped ? [recipe,...recipes.filter(r=>String(r.parentId)===String(recipe.id))].map(r=>({...structuredClone(r),name:r.variantName,yield:Number(r.yield||0)/1000})) : [{...structuredClone(recipe || {}),id:recipe?.id || null,name:'',price:Number(el('recipePriceInput').value || 0),yield:Number(el('recipeYieldInput').value || 0),yieldUnit:el('recipeYieldUnit').value,yieldManual:el('recipeYieldManual').checked,components:structuredClone(recipeDraftComponents),...CatalogCover.read('recipe')}];
     rows=rows.map(row=>({...row,...(row.portionUnit==='г'?{portionSize:row.portionSize == null ? null : Number(row.portionSize)/1000,portionUnit:'кг'}:{})}));
     active=0;
     el('recipeVariantsEnabled').checked=grouped;

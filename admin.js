@@ -821,7 +821,7 @@ function stockRecipeComponents(recipe) { return CatalogComposition.flatten(recip
 function componentSource(component) {
   if (component.preparationId != null) {
     const preparation = preparationById(component.preparationId);
-    return preparation ? {...preparation, id:'preparation:'+preparation.id, unit:'кг', preparationId:preparation.id, averageCost:preparation.stockMode==='produced'?catalogStockUnitCost('preparation:'+preparation.id):Number(preparation.yield)>0 ? preparationCost(preparation)*1000/Number(preparation.yield) : 0} : null;
+    return preparation ? {...preparation, id:'preparation:'+preparation.id, unit:preparation.yieldUnit === 'л' ? 'л' : 'кг', preparationId:preparation.id, averageCost:preparation.stockMode==='produced'?catalogStockUnitCost('preparation:'+preparation.id):Number(preparation.yield)>0 ? preparationCost(preparation)*1000/Number(preparation.yield) : 0} : null;
   }
   const ingredient=ingredientById(component.ingredientId);
   return ingredient?{...ingredient,averageCost:catalogStockUnitCost(ingredient.id)}:null;
@@ -1094,6 +1094,7 @@ function renderProductionRecord() {
   let totalLeftover = 0;
 
   $("#productionRecordTable").innerHTML = visibleRecipes.map((recipe) => {
+    const yieldUnit = recipe.yieldUnit === 'л' ? 'л' : 'кг';
     const planPortions = plannedRecipePortions(recipe, branchId);
     const planWeight = planPortions * recipe.yield / 1000;
     const batches = logisticsState.batches.filter((batch) => batch.branchId === branchId && Number(batch.recipeId) === Number(recipe.id));
@@ -1126,7 +1127,7 @@ function renderProductionRecord() {
     totalTransferred += transferred;
     totalServed += served;
     totalLeftover += leftover;
-    return `<tr><td><strong>${escapeHtml(recipe.name)}</strong><small>${recipeStation(recipe)}</small></td><td><strong>${decimal(planWeight, 2)} кг</strong></td><td>${planPortions} порц.</td><td>${decimal(Number(recipe.yield || 0)/1000,3)} кг</td><td><span class="production-value ${made ? "good" : "pending"}">${made ? `${decimal(made, 2)} кг` : "—"}</span></td><td><span class="production-value ${transferred ? "good" : "pending"}">${transferred ? `${decimal(transferred, 2)} кг` : "—"}</span></td><td>${served ? `<strong>${served} порц.</strong>` : "—"}</td><td>${leftover ? `<span class="production-leftover">${decimal(leftover, 2)} кг</span>` : "—"}</td><td><span class="operation-status ${statusClass}">${status}</span></td><td>${action}</td></tr>`;
+    return `<tr><td><strong>${escapeHtml(recipe.name)}</strong><small>${recipeStation(recipe)}</small></td><td><strong>${decimal(planWeight, 2)} кг</strong></td><td>${planPortions} порц.</td><td>${decimal(Number(recipe.yield || 0)/1000,3)} ${yieldUnit}</td><td><span class="production-value ${made ? "good" : "pending"}">${made ? `${decimal(made, 2)} кг` : "—"}</span></td><td><span class="production-value ${transferred ? "good" : "pending"}">${transferred ? `${decimal(transferred, 2)} кг` : "—"}</span></td><td>${served ? `<strong>${served} порц.</strong>` : "—"}</td><td>${leftover ? `<span class="production-leftover">${decimal(leftover, 2)} кг</span>` : "—"}</td><td><span class="operation-status ${statusClass}">${status}</span></td><td>${action}</td></tr>`;
   }).join("");
 
   $("#productionPlanWeight").textContent = `${decimal(totalPlanWeight, 1)} кг`;
@@ -2005,11 +2006,12 @@ function openBatchForm(recipeId = null, branchId = null) {
   if (branchId) $("#batchBranch").value = branchId;
   else if ($("#productionBranchSelect")?.value) $("#batchBranch").value = $("#productionBranchSelect").value;
   if (!ensureBranchStockUnlocked($("#batchBranch").value)) return;
-  $("#batchRecipe").innerHTML = recipes.map((recipe) => `<option value="${recipe.id}">${escapeHtml(recipe.name)} · выход ${decimal(Number(recipe.yield || 0)/1000,3)} кг</option>`).join("");
+  $("#batchRecipe").innerHTML = recipes.map((recipe) => `<option value="${recipe.id}">${escapeHtml(recipe.name)} · выход ${decimal(Number(recipe.yield || 0)/1000,3)} ${recipe.yieldUnit === 'л' ? 'л' : 'кг'}</option>`).join("");
   if (recipeId) $("#batchRecipe").value = String(recipeId);
   const recipe = recipes.find((entry) => Number(entry.id) === Number($("#batchRecipe").value)) || recipes[0];
   const suggestedPortions = recipe ? plannedRecipePortions(recipe, $("#batchBranch").value) : 0;
   $("#batchWeight").value = recipe ? Number(((suggestedPortions || 1) * recipe.yield / 1000).toFixed(3)) : 1;
+  $("#batchWeightUnit").textContent = recipe?.yieldUnit === 'л' ? 'л' : 'кг';
   updateBatchCalculation();
   $("#batchModal").classList.remove("hidden");
 }
@@ -2019,6 +2021,7 @@ function updateBatchCalculation() {
   const branchId = $("#batchBranch").value;
   const weight = Math.max(0, Number($("#batchWeight").value || 0));
   if (!recipe) return;
+  $("#batchWeightUnit").textContent = recipe.yieldUnit === 'л' ? 'л' : 'кг';
   const equivalent = weight * 1000 / recipe.yield;
   $("#batchPortions").textContent = `${decimal(equivalent, 1)} порций`;
   $("#batchCost").textContent = money(recipeCostForBranch(recipe, branchId) * equivalent);
@@ -2054,7 +2057,7 @@ async function saveBatch() {
     $("#batchModal").classList.add("hidden");
     switchView("logistics");
     switchProductionTab("record");
-    showToast(`Выпущено ${decimal(weight, 3)} кг «${recipe.name}»`);
+    showToast(`Выпущено ${decimal(weight, 3)} ${recipe.yieldUnit === 'л' ? 'л' : 'кг'} «${recipe.name}»`);
     return;
   }
   stockRecipeComponents(recipe).forEach((component) => {
@@ -3308,7 +3311,7 @@ function renderRecipes() {
   $("#recipesTable").innerHTML = visible.map((recipe) => {
     const cost = recipeCost(recipe);
     const variants=recipe.variantName ? [recipe,...recipes.filter(item=>String(item.parentId)===String(recipe.id))].filter(item=>listMatches('recipe-list',{...item,_groupActive:recipe.is_active!==false&&item.is_active!==false})) : [];
-    return `<tr data-recipe-id="${recipe.id}" class="${recipe.is_active === false ? 'catalog-stopped' : ''}"><td><div class="dish-cell">${CatalogCover.thumb(recipe)}<div><strong>${escapeHtml(recipe.groupName || recipe.name)}</strong>${stoppedBadge(recipe.is_active)}${variants.length ? `<small>${variants.length} модификаций · ${variants.map(item=>escapeHtml(item.variantName)).join(', ')}</small>` : ''}</div></div></td><td>${escapeHtml(recipe.category)}</td><td class="catalog-number">${variants.length ? 'По модификациям' : `${decimal(recipe.yield / 1000,3)} <span class="catalog-unit">кг</span>`}</td><td class="catalog-number"><strong>${variants.length ? 'По модификациям' : money(cost)}</strong></td><td class="catalog-number"><strong>${variants.length ? `от ${money(Math.min(...variants.map(item=>item.price)))}` : inlineCatalogPrice("recipe", recipe)}</strong></td><td class="catalog-actions-cell"><div class="catalog-row-actions"><button class="poster-action secondary-action" ${variants.length ? 'data-recipe-edit' : 'data-recipe-compose'}="${recipe.id}" type="button">${variants.length ? 'Составы' : 'Состав'}</button><button class="poster-action secondary-action" data-recipe-edit="${recipe.id}" type="button">Изменить</button>${catalogRowMenu('recipe', recipe.id, recipe.groupName || recipe.name, 'Удалить техкарту', recipe.is_active)}</div></td></tr>`;
+    return `<tr data-recipe-id="${recipe.id}" class="${recipe.is_active === false ? 'catalog-stopped' : ''}"><td><div class="dish-cell">${CatalogCover.thumb(recipe)}<div><strong>${escapeHtml(recipe.groupName || recipe.name)}</strong>${stoppedBadge(recipe.is_active)}${variants.length ? `<small>${variants.length} модификаций · ${variants.map(item=>escapeHtml(item.variantName)).join(', ')}</small>` : ''}</div></div></td><td>${escapeHtml(recipe.category)}</td><td class="catalog-number">${variants.length ? 'По модификациям' : `${decimal(recipe.yield / 1000,3)} <span class="catalog-unit">${recipe.yieldUnit === "л" ? "л" : "кг"}</span>`}</td><td class="catalog-number"><strong>${variants.length ? 'По модификациям' : money(cost)}</strong></td><td class="catalog-number"><strong>${variants.length ? `от ${money(Math.min(...variants.map(item=>item.price)))}` : inlineCatalogPrice("recipe", recipe)}</strong></td><td class="catalog-actions-cell"><div class="catalog-row-actions"><button class="poster-action secondary-action" ${variants.length ? 'data-recipe-edit' : 'data-recipe-compose'}="${recipe.id}" type="button">${variants.length ? 'Составы' : 'Состав'}</button><button class="poster-action secondary-action" data-recipe-edit="${recipe.id}" type="button">Изменить</button>${catalogRowMenu('recipe', recipe.id, recipe.groupName || recipe.name, 'Удалить техкарту', recipe.is_active)}</div></td></tr>`;
   }).join("") || '<tr class="table-empty"><td colspan="6">Техкарты не найдены. Измените поиск или категорию.</td></tr>';
   listResult("recipe-list", visible.length, recipes.filter(row=>!row.parentId).length);
 }
@@ -3386,13 +3389,14 @@ function openPreparationProduction(identity = preparations[0]?.id) {
   dialog.className='preparation-production-dialog';
   const allowed=branches.filter(row=>row.status!=='inactive'&&(currentRole==='owner'||row.id===currentSession.branchId));
   const history=(logisticsState.preparationProductions||[]).filter(row=>String(row.preparationId)===String(identity)).slice(0,20);
+  const outputUnit=preparation.yieldUnit==='л'?'л':'кг';
   dialog.innerHTML=`<form><h2>Произвести: ${escapeHtml(preparation.name)}</h2>
     <label>Полуфабрикат<select name="preparationId">${preparations.map(row=>`<option value="${escapeHtml(row.id)}" ${String(row.id)===String(identity)?'selected':''}>${escapeHtml(row.name)}</option>`).join('')}</select></label>
     <p>Ингредиенты спишутся сейчас. При изготовлении блюд будет расходоваться готовый полуфабрикат без повторного списания сырья. После первого производства этот п/ф учитывается как готовый остаток на всех складах.</p>
     <label>Склад<select name="branchId" required>${allowed.map(row=>`<option value="${escapeHtml(row.id)}">${escapeHtml(row.name)}</option>`).join('')}</select></label>
-    <label>Фактический выход, кг<input name="weight" type="number" min="0.001" step="0.001" required value="${Number(preparation.yield||0)/1000}"></label>
+    <label>Фактический выход, ${outputUnit}<input name="weight" type="number" min="0.001" step="0.001" required value="${Number(preparation.yield||0)/1000}"></label>
     <p data-production-status role="status"></p><div class="preparation-production-actions"><button type="button" data-cancel>Отмена</button><button type="submit" class="primary-button">Произвести</button></div>
-    <h3>Последние производства</h3>${history.length?`<ul>${history.map(row=>`<li>${escapeHtml(row.number)} · ${escapeHtml(branchById(row.branchId)?.name||row.branchId)} · ${decimal(row.weight,3)} кг · ${money(row.cost)}</li>`).join('')}</ul>`:'<p>Пока нет проведённых производств.</p>'}</form>`;
+    <h3>Последние производства</h3>${history.length?`<ul>${history.map(row=>`<li>${escapeHtml(row.number)} · ${escapeHtml(branchById(row.branchId)?.name||row.branchId)} · ${decimal(row.weight,3)} ${outputUnit} · ${money(row.cost)}</li>`).join('')}</ul>`:'<p>Пока нет проведённых производств.</p>'}</form>`;
   document.body.append(dialog);
   dialog.querySelector('[name=preparationId]').onchange=event=>{const next=event.target.value;dialog.close();openPreparationProduction(next);};
   dialog.querySelector('[data-cancel]').onclick=()=>dialog.close();
@@ -3423,8 +3427,9 @@ function renderPreparations() {
   $("#preparationsTable").innerHTML = visible.length ? visible.map((preparation) => {
     const batchCost = preparationCost(preparation);
     const unitCost = Number(preparation.yield) > 0 ? batchCost / (Number(preparation.yield) / 1000) : 0;
+    const outputUnit = preparation.yieldUnit === 'л' ? 'л' : 'кг';
     const id = escapeHtml(String(preparation.id));
-    return `<tr data-preparation-id="${id}" class="${preparation.is_active === false ? 'catalog-stopped' : ''}"><td><button class="dish-cell preparation-open" data-preparation-compose="${id}" type="button" aria-haspopup="dialog" aria-label="Состав: ${escapeHtml(preparation.name)}">${CatalogCover.thumb(preparation)}<span><strong>${escapeHtml(preparation.name)}</strong>${stoppedBadge(preparation.is_active)}</span></button></td><td>${escapeHtml(preparation.category || "Без категории")}</td><td class="catalog-number">${decimal(preparation.yield/1000,3)} <span class="catalog-unit">кг</span></td><td class="catalog-number"><strong>${money(batchCost)}</strong><small>${money(unitCost)} / кг</small></td><td><div class="preparation-row-actions catalog-row-actions"><button class="poster-action secondary-action" data-preparation-compose="${id}" type="button" aria-haspopup="dialog">Состав</button><button class="poster-action secondary-action" data-preparation-edit="${id}" type="button">Изменить</button>${canAccessView("logistics") ? `<button class="poster-action secondary-action" data-preparation-produce="${id}" type="button">Произвести</button>` : ""}${catalogRowMenu('preparation', preparation.id, preparation.name, 'Удалить полуфабрикат', preparation.is_active)}</div></td></tr>`;
+    return `<tr data-preparation-id="${id}" class="${preparation.is_active === false ? 'catalog-stopped' : ''}"><td><button class="dish-cell preparation-open" data-preparation-compose="${id}" type="button" aria-haspopup="dialog" aria-label="Состав: ${escapeHtml(preparation.name)}">${CatalogCover.thumb(preparation)}<span><strong>${escapeHtml(preparation.name)}</strong>${stoppedBadge(preparation.is_active)}</span></button></td><td>${escapeHtml(preparation.category || "Без категории")}</td><td class="catalog-number">${decimal(preparation.yield/1000,3)} <span class="catalog-unit">${outputUnit}</span></td><td class="catalog-number"><strong>${money(batchCost)}</strong><small>${money(unitCost)} / ${outputUnit}</small></td><td><div class="preparation-row-actions catalog-row-actions"><button class="poster-action secondary-action" data-preparation-compose="${id}" type="button" aria-haspopup="dialog">Состав</button><button class="poster-action secondary-action" data-preparation-edit="${id}" type="button">Изменить</button>${canAccessView("logistics") ? `<button class="poster-action secondary-action" data-preparation-produce="${id}" type="button">Произвести</button>` : ""}${catalogRowMenu('preparation', preparation.id, preparation.name, 'Удалить полуфабрикат', preparation.is_active)}</div></td></tr>`;
   }).join("") : `<tr class="table-empty"><td colspan="5">${preparations.length ? "По заданным условиям полуфабрикаты не найдены" : "Полуфабрикаты ещё не настроены"}</td></tr>`;
   listResult("preparation-list", visible.length, preparations.length);
 }
@@ -5275,7 +5280,7 @@ function openRecipe(recipeId) {
   $("#drawerSalePrice").textContent = money(recipe.price);
   $("#drawerCost").textContent = money(cost);
   $("#drawerFoodCost").textContent = `${decimal(foodCost(recipe))}%`;
-  $("#drawerYield").textContent = `${decimal(recipe.yield / 1000, 3)} кг`;
+  $("#drawerYield").textContent = `${decimal(recipe.yield / 1000, 3)} ${recipe.yieldUnit === "л" ? "л" : "кг"}`;
   $("#drawerTotalCost").textContent = money(cost);
   $("#compositionTable").innerHTML = recipe.components.map((component) => {
     const ingredient = componentSource(component);
@@ -5389,11 +5394,20 @@ function renderRecipeComponentsEditor() {
 }
 function syncRecipeDraftFromEditor() { recipeDraftComponents = readComposition('#recipeComponentsEditor'); }
 function calculateRecipeYield(components = recipeDraftComponents) {return CatalogUnits.output(components,(_,component)=>componentSource(component));}
+function updateRecipeYieldControls() {
+  const manual = $('#recipeYieldManual').checked;
+  $('#recipeYieldInput').readOnly = !manual;
+  $('#recipeYieldInput').setAttribute('aria-readonly', String(!manual));
+  $('#recipeYieldHelp').textContent = manual
+    ? 'Выход задан вручную. Для складского веса 1 л считается равным 1 кг.'
+    : 'Выход считается по нетто компонентов. Для ингредиентов в штуках укажите массу одной штуки.';
+}
 function updateRecipeLiveCalculation(event) {
   if (event?.target) updateCompositionInput(event);
   if (document.querySelector('#recipeComponentsEditor .component-editor-row')) syncRecipeDraftFromEditor();
   const output = calculateRecipeYield();
-  $('#recipeYieldInput').value = output == null ? '' : output / 1000;
+  if (!$('#recipeYieldManual').checked) $('#recipeYieldInput').value = output == null ? '' : output / 1000;
+  updateRecipeYieldControls();
   const price = Number($('#recipePriceInput').value || 0);
   const cost = recipeDraftComponents.reduce((sum, component) => sum + componentCost(component), 0);
   $('#recipeLiveCost').textContent = money(cost);
@@ -5429,7 +5443,10 @@ function openRecipeForm(recipeId = null) {
   $("#recipeCategoryInput").value = recipeCategory;
   $("#recipeStationInput").value = recipe ? recipeStation(recipe) : stationNames[0] || "";
   $("#recipePriceInput").value = recipe?.price || 0;
-  $("#recipeYieldInput").value = "";
+  $("#recipeYieldUnit").value = recipe?.yieldUnit === 'л' ? 'л' : 'кг';
+  $("#recipeYieldManual").checked = Boolean(recipe?.yieldManual);
+  $("#recipeYieldInput").value = recipe ? Number(recipe.yield || 0) / 1000 : "";
+  updateRecipeYieldControls();
   recipeDraftComponents = recipe ? structuredClone(recipe.components) : [{ ingredientId: "", gross: 100, net: 100 }];
   $("#deleteRecipeButton").classList.toggle("hidden", !recipe);
   renderRecipeComponentsEditor();
@@ -5452,10 +5469,12 @@ async function saveRecipeFormContent() {
   if (recipeDraftComponents.some((component) => !componentSource(component))) { showToast("Выберите ингредиент в каждой строке состава"); return; }
   const name = $("#recipeNameInput").value.trim();
   const price = Math.max(0, Number($("#recipePriceInput").value || 0));
-  const recipeYield = calculateRecipeYield();
+  const recipeYield = $('#recipeYieldManual').checked
+    ? Number($('#recipeYieldInput').value) * 1000
+    : calculateRecipeYield();
   const station = $("#recipeStationInput").value;
   const hasPaidModifier = modifierData.modifierSets.some(group => group.options.some(option => option.price > 0));
-  if (!name || !station || (!price && !hasPaidModifier) || !recipeDraftComponents.length || recipeYield == null || recipeYield <= 0) {
+  if (!name || !station || (!price && !hasPaidModifier) || !recipeDraftComponents.length || !Number.isFinite(recipeYield) || recipeYield <= 0) {
     showToast("Заполните название, цех и цену или добавьте платный модификатор; проверьте состав и выход");
     return;
   }
@@ -5471,6 +5490,8 @@ async function saveRecipeFormContent() {
     station,
     price,
     yield: recipeYield,
+    yieldUnit: $('#recipeYieldUnit').value,
+    yieldManual: $('#recipeYieldManual').checked,
     ...CatalogCover.read("recipe"),
     components: recipeDraftComponents,
     ...modifierData
@@ -5500,9 +5521,11 @@ function openPreparationComposition(preparationId) {
   currentPreparationId = preparation.id;
   const cost = preparationCost(preparation);
   $('#preparationCompositionName').textContent = preparation.name;
-  $('#preparationCompositionYield').textContent = `${decimal(Number(preparation.yield || 0) / 1000, 3)} кг`;
+  const outputUnit = preparation.yieldUnit === 'л' ? 'л' : 'кг';
+  $('#preparationCompositionYield').textContent = `${decimal(Number(preparation.yield || 0) / 1000, 3)} ${outputUnit}`;
   $('#preparationCompositionCost').textContent = money(cost);
   $('#preparationCompositionUnitCost').textContent = money(Number(preparation.yield) > 0 ? cost / Number(preparation.yield) * 1000 : 0);
+  $('#preparationCompositionUnitCostLabel').textContent = `Себестоимость 1 ${outputUnit}`;
   const components = Array.isArray(preparation.components) ? preparation.components : [];
   $('#preparationCompositionTable').innerHTML = components.length ? components.map(component => {
     const ingredient = componentSource(component);
@@ -5539,16 +5562,27 @@ function renderPreparationComponentsEditor() {
   updatePreparationCalculation();
 }
 function syncPreparationDraftFromEditor() { preparationDraftComponents = readComposition('#preparationComponentsEditor',true); }
+function updatePreparationYieldControls() {
+  const manual = $('#preparationYieldManual').checked;
+  $('#preparationYieldInput').readOnly = !manual;
+  $('#preparationYieldInput').setAttribute('aria-readonly', String(!manual));
+  $('#preparationYieldHelp').textContent = manual
+    ? 'Выход задан вручную. Для складского веса 1 л считается равным 1 кг.'
+    : 'Выход считается по нетто компонентов. Для ингредиентов в штуках укажите массу одной штуки.';
+}
 function updatePreparationCalculation(event) {
   if (event?.target) updateCompositionInput(event,true);
   if (document.querySelector('.preparation-component-row')) syncPreparationDraftFromEditor();
   const output = CatalogUnits.output(preparationDraftComponents,(_,component)=>componentSource(component));
-  $('#preparationYieldInput').value=output == null ? '' : output / 1000;
+  if (!$('#preparationYieldManual').checked) $('#preparationYieldInput').value=output == null ? '' : output / 1000;
+  updatePreparationYieldControls();
   const outputWeight = Number($('#preparationYieldInput').value || 0);
+  const unit = $('#preparationYieldUnit').value;
   const cost=preparationDraftComponents.reduce((sum,c)=>sum+preparationIngredientCost(c),0);
-  $('#preparationNetWeight').textContent=output == null ? 'Укажите массу штуки в ингредиенте' : `${decimal(output/1000,3)} кг`;
+  $('#preparationNetWeight').textContent=output == null && !$('#preparationYieldManual').checked ? 'Укажите массу штуки в ингредиенте' : `${decimal(outputWeight,3)} ${unit}`;
   $('#preparationBatchCost').textContent=money(cost);
   $('#preparationUnitCost').textContent=money(outputWeight ? cost/outputWeight : 0);
+  $('#preparationUnitCostLabel').textContent=`Себестоимость 1 ${unit}`;
   document.querySelectorAll('.preparation-component-row').forEach((row,index)=>{row.querySelector('.component-cost').textContent=money(preparationIngredientCost(preparationDraftComponents[index]));});
 }
 
@@ -5573,7 +5607,10 @@ function openPreparationForm(preparationId = null) {
   CatalogCover.open("preparation", preparation);
   $("#preparationCategoryInput").value = preparation?.category || "Заготовки кухни";
   $("#preparationStationInput").value = preparation?.station || stationNames[0] || "";
-  $("#preparationYieldInput").value = "";
+  $("#preparationYieldUnit").value = preparation?.yieldUnit === 'л' ? 'л' : 'кг';
+  $("#preparationYieldManual").checked = Boolean(preparation?.yieldManual);
+  $("#preparationYieldInput").value = preparation ? Number(preparation.yield || 0) / 1000 : "";
+  updatePreparationYieldControls();
   $("#preparationProcessInput").value = preparation?.process || "";
   $("#preparationUsedInInput").value = preparation?.usedIn || "";
   preparationDraftComponents = preparation?.components?.length
@@ -5596,8 +5633,9 @@ async function savePreparationFormContent() {
   if (preparationDraftComponents.some((component) => !componentSource(component))) { showToast("Выберите ингредиент в каждой строке состава"); return; }
   const name = $("#preparationNameInput").value.trim();
   const station = $("#preparationStationInput").value;
-  const outputYield = CatalogUnits.output(preparationDraftComponents,(_,component)=>componentSource(component));
-  if (!name || !station || outputYield == null || outputYield <= 0 || !preparationDraftComponents.length) {
+  const calculatedYield = CatalogUnits.output(preparationDraftComponents,(_,component)=>componentSource(component));
+  const outputYield = $("#preparationYieldManual").checked ? Number($("#preparationYieldInput").value) * 1000 : calculatedYield;
+  if (!name || !station || !Number.isFinite(outputYield) || outputYield <= 0 || !preparationDraftComponents.length) {
     showToast("Заполните название и цех; проверьте нетто и массу ингредиентов в штуках");
     return;
   }
@@ -5617,6 +5655,8 @@ async function savePreparationFormContent() {
     category: $("#preparationCategoryInput").value,
     station,
     yield: outputYield,
+    yieldUnit: $("#preparationYieldUnit").value,
+    yieldManual: $("#preparationYieldManual").checked,
     process: $("#preparationProcessInput").value.trim(),
     usedIn: $("#preparationUsedInInput").value.trim(),
     ...CatalogCover.read("preparation"),
@@ -8119,6 +8159,12 @@ $("#recipeComponentsEditor").addEventListener("click", (event) => {
   renderRecipeComponentsEditor();
 });
 $("#recipePriceInput").addEventListener("input", updateRecipeLiveCalculation);
+$("#recipeYieldInput").addEventListener("input", updateRecipeLiveCalculation);
+$("#recipeYieldUnit").addEventListener("change", updateRecipeLiveCalculation);
+$("#recipeYieldManual").addEventListener("change", () => {
+  updateRecipeYieldControls();
+  if (!$("#recipeYieldManual").checked) updateRecipeLiveCalculation();
+});
 $("#saveRecipeButton").addEventListener("click", saveRecipeForm);
 $("#deleteRecipeButton").addEventListener("click", () => {
   const recipe = recipes.find((entry) => String(entry.id) === String(editingRecipeId));
@@ -8142,6 +8188,12 @@ $("#preparationComponentsEditor").addEventListener("click", (event) => {
   syncPreparationDraftFromEditor();
   preparationDraftComponents.splice(Number(button.dataset.removePreparationComponent), 1);
   renderPreparationComponentsEditor();
+});
+$("#preparationYieldInput").addEventListener("input", updatePreparationCalculation);
+$("#preparationYieldUnit").addEventListener("change", updatePreparationCalculation);
+$("#preparationYieldManual").addEventListener("change", () => {
+  updatePreparationYieldControls();
+  if (!$("#preparationYieldManual").checked) updatePreparationCalculation();
 });
 $("#savePreparationButton").addEventListener("click", savePreparationForm);
 $("#deletePreparationButton").addEventListener("click", () => {
