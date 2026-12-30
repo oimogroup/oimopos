@@ -104,14 +104,68 @@ def update(connection, tenant, version, before, after):
     if len(delta) > 100:
         connection.execute('UPDATE operational_state SET version = %s, payload = %s, updated_at = CURRENT_TIMESTAMP WHERE tenant_id = %s', (version, Jsonb(after), tenant))
         return
-    expression, params = 'payload', []
+
+    # Several edits to one catalog row must not become several jsonb_set calls
+    # against the whole workspace document. PostgreSQL rebuilds the JSON value
+    # for each call; a recipe with many changed fields can otherwise create a
+    # large transient allocation and get its backend process killed.
+    groups = {}
     for path, value, remove in delta:
-        if remove:
+        if not path:
+            connection.execute('UPDATE operational_state SET version = %s, payload = %s, updated_at = CURRENT_TIMESTAMP WHERE tenant_id = %s', (version, Jsonb(after), tenant))
+            return
+
+        root = path[0]
+        root_before = before.get(root) if isinstance(before, dict) else None
+        if isinstance(root_before, list) and len(path) >= 2 and str(path[1]).isdigit():
+            row_path = path[:2]
+            row_index = int(path[1])
+            after_rows = after.get(root, []) if isinstance(after, dict) else []
+            group = groups.setdefault(row_path, {'kind': 'row_patch', 'patch': {}, 'remove': set()})
+            if len(path) == 2:
+                group['kind'] = 'row_replace'
+                group['value'] = after_rows[row_index]
+                group.pop('patch', None)
+                group.pop('remove', None)
+            elif group['kind'] == 'row_patch':
+                # Replace only the changed property within this row. This keeps
+                # unchanged photos out of the SQL parameters while collapsing
+                # nested component edits into one update for the catalog row.
+                property_name = path[2]
+                if property_name in after_rows[row_index]:
+                    group['patch'][property_name] = after_rows[row_index][property_name]
+                    group['remove'].discard(property_name)
+                else:
+                    group['patch'].pop(property_name, None)
+                    group['remove'].add(property_name)
+        else:
+            root_path = path[:1]
+            if root in after:
+                groups[root_path] = {'kind': 'replace', 'value': after[root]}
+            else:
+                groups[root_path] = {'kind': 'remove'}
+
+    if len(groups) > 8:
+        connection.execute('UPDATE operational_state SET version = %s, payload = %s, updated_at = CURRENT_TIMESTAMP WHERE tenant_id = %s', (version, Jsonb(after), tenant))
+        return
+
+    expression, params = 'payload', []
+    for path, group in groups.items():
+        if group['kind'] == 'remove':
             expression = f'({expression} #- %s::text[])'
             params.append(list(path))
+        elif group['kind'] == 'row_patch':
+            row_expression = "COALESCE(payload #> %s::text[], '{}'::jsonb)"
+            row_params = [list(path)]
+            if group['remove']:
+                row_expression = f'({row_expression} - %s::text[])'
+                row_params.append(sorted(group['remove']))
+            row_expression += ' || %s::jsonb'
+            expression = f'jsonb_set({expression}, %s::text[], {row_expression}, true)'
+            params.extend([list(path), *row_params, Jsonb(group['patch'])])
         else:
             expression = f'jsonb_set({expression}, %s::text[], %s::jsonb, true)'
-            params.extend([list(path), Jsonb(value)])
+            params.extend([list(path), Jsonb(group['value'])])
     connection.execute(f'UPDATE operational_state SET version = %s, payload = {expression}, updated_at = CURRENT_TIMESTAMP WHERE tenant_id = %s', [version, *params, tenant])
 
 
