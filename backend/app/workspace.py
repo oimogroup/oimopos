@@ -1819,6 +1819,7 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
         rows: list[dict[str, Any]] = []
         seen: set[str] = set()
         total = 0.0
+        price_is_base_unit = payload.get("priceBasis") == "base_unit"
         for raw in payload.get("items", []):
             item_id = str(raw.get("itemId", ""))
             quantity = _number(raw.get("quantity"))
@@ -1833,9 +1834,10 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
                 package_quantity = _number(package.get("quantity"))
                 _require(package_quantity > 0, "Проверьте количество в фасовке")
                 quantity *= package_quantity
-                price /= package_quantity
+                if not price_is_base_unit:
+                    price /= package_quantity
             rows.append({"itemId": item_id, "quantity": quantity, "price": price, "received": quantity, "receivedPrice": price})
-            total += _number(raw.get("quantity")) * _number(raw.get("price"))
+            total += quantity * price if price_is_base_unit else _number(raw.get("quantity")) * _number(raw.get("price"))
         _require(rows, "Добавьте хотя бы одну позицию")
         total = _money(total)
         paid_total = _money(supply.get("paidTotal", 0))
@@ -1971,6 +1973,7 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
         rows: list[dict[str, Any]] = []
         seen: set[tuple[str, str, tuple]] = set()
         total = 0.0
+        price_is_base_unit = payload.get("priceBasis") == "base_unit"
         for raw in payload.get("items", []):
             item_id = str(raw.get("itemId", ""))
             quantity = _number(raw.get("quantity"))
@@ -1986,9 +1989,10 @@ def apply_action(state: dict[str, Any], user: dict[str, Any], action: str, paylo
                 package_quantity = _number(package.get("quantity"))
                 _require(package_quantity > 0, "Проверьте количество в фасовке")
                 quantity *= package_quantity
-                price /= package_quantity
+                if not price_is_base_unit:
+                    price /= package_quantity
             rows.append({"itemId": item_id, "quantity": quantity, "price": price, "received": quantity, "receivedPrice": price})
-            total += _number(raw.get("quantity")) * _number(raw.get("price"))
+            total += quantity * price if price_is_base_unit else _number(raw.get("quantity")) * _number(raw.get("price"))
         _require(rows, "Добавьте хотя бы одну позицию")
         total = _money(total)
         number = _next_number("ПСТ", supplies)

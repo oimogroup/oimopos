@@ -6378,12 +6378,12 @@ function renderSupplyItemsEditor() {
     const price = Math.max(0, Number(item.price || 0));
     const selectedPackage = entity ? supplyPackageFor(entity, item.packingId) : { base: true, quantity: 1 };
     const baseQuantity = quantity * selectedPackage.quantity;
-    const basePrice = price / selectedPackage.quantity;
+    const basePrice = price;
     const oldQuantity = entity ? branchStock(branchId, entity.id) : 0;
     const nextAverage = oldQuantity + baseQuantity ? (oldQuantity * currentCost + baseQuantity * basePrice) / (oldQuantity + baseQuantity) : basePrice;
     const baseUnit = entity?.unit || "—";
     const packageOptions = [`<option value="base" ${selectedPackage.base ? "selected" : ""}>${escapeHtml(baseUnit)}</option>`, ...(entity ? (logisticsState.packings || []).filter((pack) => pack.unit === entity.unit).map((pack) => `<option value="${escapeHtml(pack.id)}" ${!selectedPackage.base && String(item.packingId) === String(pack.id) ? "selected" : ""}>${escapeHtml(pack.name)} · ${decimal(pack.quantity, 3)} ${escapeHtml(entity.unit)}</option>`) : [])].join("");
-    return `<div class="supply-item-row" data-supply-item-index="${index}"><div class="supply-item-product-cell"><select class="supply-item-product">${supplyEntityOptions(entity?.id || "")}</select>${entity ? `<small class="supply-item-cost-preview">Учётная цена: ${money(currentCost)} → ${money(nextAverage)} / ${entity.unit}</small>` : `<small class="supply-item-cost-preview">Сначала выберите продукт</small>`}</div><span class="supply-item-unit"><select class="supply-item-package" aria-label="Фасовка">${packageOptions}</select></span><input class="supply-item-quantity" type="number" min="0.001" step="0.001" value="${quantity || ""}" aria-label="Количество" /><input class="supply-item-price" type="number" min="0.01" step="0.01" value="${price || ""}" aria-label="Цена за единицу" /><strong class="supply-item-total">${money(quantity * price)}</strong><button class="supply-remove-item icon-button danger-button" data-remove-supply-item="${index}" type="button" title="Удалить позицию">${uiIcon("close")}</button></div>`;
+    return `<div class="supply-item-row" data-supply-item-index="${index}"><div class="supply-item-product-cell"><select class="supply-item-product">${supplyEntityOptions(entity?.id || "")}</select>${entity ? `<small class="supply-item-cost-preview">Учётная цена: ${money(currentCost)} → ${money(nextAverage)} / ${entity.unit}</small>` : `<small class="supply-item-cost-preview">Сначала выберите продукт</small>`}</div><span class="supply-item-unit"><select class="supply-item-package" aria-label="Фасовка">${packageOptions}</select></span><input class="supply-item-quantity" type="number" min="0.001" step="0.001" value="${quantity || ""}" aria-label="Количество" /><input class="supply-item-price" type="number" min="0.01" step="0.01" value="${price || ""}" aria-label="Цена за 1 ${escapeHtml(baseUnit)}" /><strong class="supply-item-total">${money(baseQuantity * price)}</strong><button class="supply-remove-item icon-button danger-button" data-remove-supply-item="${index}" type="button" title="Удалить позицию">${uiIcon("close")}</button></div>`;
   }).join("");
 }
 
@@ -6393,7 +6393,13 @@ function supplyMoney(value) {
 }
 
 function supplyDocumentAmount() {
-  return supplyMoney([...document.querySelectorAll(".supply-item-row")].reduce((total, row) => total + Math.max(0, Number(row.querySelector(".supply-item-quantity").value || 0)) * Math.max(0, Number(row.querySelector(".supply-item-price").value || 0)), 0));
+  return supplyMoney([...document.querySelectorAll(".supply-item-row")].reduce((total, row) => {
+    const entity = stockEntityById(row.querySelector(".supply-item-product").value);
+    const pack = supplyPackageFor(entity, row.querySelector(".supply-item-package").value);
+    const quantity = Math.max(0, Number(row.querySelector(".supply-item-quantity").value || 0));
+    const price = Math.max(0, Number(row.querySelector(".supply-item-price").value || 0));
+    return total + quantity * pack.quantity * price;
+  }, 0));
 }
 
 function supplyPaymentAccounts() {
@@ -6436,8 +6442,8 @@ function updateSupplyCalculation() {
     const price = Math.max(0, Number(row.querySelector(".supply-item-price").value || 0));
     const selectedPackage = supplyPackageFor(entity, row.querySelector(".supply-item-package").value);
     const baseQuantity = quantity * selectedPackage.quantity;
-    const basePrice = price / selectedPackage.quantity;
-    const lineTotal = quantity * price;
+    const basePrice = price;
+    const lineTotal = baseQuantity * basePrice;
     const oldQuantity = branchStock(branchId, entity.id);
     const currentCost = branchUnitCost(branchId, entity.id);
     const nextAverage = oldQuantity + baseQuantity ? (oldQuantity * currentCost + baseQuantity * basePrice) / (oldQuantity + baseQuantity) : basePrice;
@@ -6525,7 +6531,7 @@ async function saveSupply() {
   const items = draftItems.map((item) => {
     const entity = stockEntityById(item.itemId);
     const pack = supplyPackageFor(entity, item.packingId);
-    return { itemId: item.itemId, quantity: item.quantity * pack.quantity, price: item.price / pack.quantity };
+    return { itemId: item.itemId, quantity: item.quantity * pack.quantity, price: item.price };
   });
   if (new Set(items.map((item) => item.itemId)).size !== items.length) { showToast("Одна позиция добавлена дважды — объедините количество в одной строке"); return; }
   const supplier = supplierById($("#supplySupplier").value);
@@ -6535,7 +6541,7 @@ async function saveSupply() {
   const invoiceNumber = $("#supplyInvoiceNumber").value.trim();
   const receivedAt = new Date($("#supplyReceivedAt").value);
   if (Number.isNaN(receivedAt.getTime())) { showToast("Укажите дату и время приёмки"); return; }
-  const total = supplyMoney(draftItems.reduce((sum, item) => sum + item.quantity * item.price, 0));
+  const total = supplyMoney(items.reduce((sum, item) => sum + item.quantity * item.price, 0));
   const payments = editingSupplyId ? [] : supplyDraftPayments.filter((payment) => payment.amount > 0);
   if (payments.some((payment) => !supplyPaymentAccounts().some((account) => String(account.id) === String(payment.accountId)) || !payment.occurredAt)) { showToast("Проверьте счёт и дату каждого платежа"); return; }
   const existingSupply = editingSupplyId ? logisticsState.supplies.find((supply) => String(supply.id) === String(editingSupplyId)) : null;
@@ -6543,7 +6549,7 @@ async function saveSupply() {
   const paidTotal = existingSupply ? supplyMoney(existingSupply.paidTotal || 0) : supplyMoney(payments.reduce((sum, payment) => sum + payment.amount, 0));
   if (paidTotal > total) { showToast("Сумма оплаты не может быть больше суммы поставки"); return; }
   const payloadItems = serverMode ? draftItems.map((item) => ({ ...item, packingId: item.packingId || "base" })) : items;
-  const payload = { branchId, supplierId: supplier.id, invoiceNumber, receivedAt: receivedAt.toISOString(), comment: $("#supplyComment").value.trim(), items: payloadItems, payments };
+  const payload = { branchId, supplierId: supplier.id, invoiceNumber, receivedAt: receivedAt.toISOString(), comment: $("#supplyComment").value.trim(), priceBasis: "base_unit", items: payloadItems, payments };
   if (editingSupplyId) {
     payload.id = editingSupplyId;
     const signature = JSON.stringify(payload);
@@ -8258,8 +8264,7 @@ $("#supplyItemsEditor").addEventListener("change", (event) => {
     return;
   }
   if (event.target.matches(".supply-item-package") && entity) {
-    const pack = supplyPackageFor(entity, event.target.value);
-    row.querySelector(".supply-item-price").value = (branchUnitCost($("#supplyWarehouse").value, entity.id) * pack.quantity).toFixed(2);
+    row.querySelector(".supply-item-price").setAttribute("aria-label", `Цена за 1 ${entity.unit}`);
   }
   updateSupplyCalculation();
 });
